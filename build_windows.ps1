@@ -8,7 +8,7 @@ py -3.11 -m venv .buildenv
 $py = ".buildenv\Scripts\python.exe"
 & $py -m pip install --upgrade pip
 & $py -m pip install -r requirements-app.txt pyinstaller
-& $py -m pyinstaller --noconfirm PixelVerseStudio.spec
+& $py -m PyInstaller --noconfirm PixelVerseStudio.spec
 if (-not (Test-Path "dist\PixelVerseStudio\PixelVerseStudio.exe")) { throw "PyInstaller did not produce the exe" }
 # smoke test: the frozen exe must be able to run its own command line
 & "dist\PixelVerseStudio\PixelVerseStudio.exe" --cli --help | Select-Object -First 3
