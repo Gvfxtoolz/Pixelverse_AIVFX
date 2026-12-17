@@ -1,0 +1,88 @@
+{
+  "1": {
+    "class_type": "LoadVideo",
+    "inputs": {
+      "file": "guide_depth.mp4"
+    },
+    "_meta": {
+      "title": "Guide video"
+    }
+  },
+  "2": {
+    "class_type": "GetVideoComponents",
+    "inputs": {
+      "video": [
+        "1",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Frames + fps"
+    }
+  },
+  "3": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": [
+        "2",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "width": 848,
+      "height": 480,
+      "crop": "disabled"
+    },
+    "_meta": {
+      "title": "Resize"
+    }
+  },
+  "4": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "3",
+        0
+      ],
+      "fps": [
+        "2",
+        2
+      ],
+      "bit_depth": "auto",
+      "color_space": "sRGB",
+      "chroma_subsampling": "auto",
+      "codec": "none"
+    },
+    "_meta": {
+      "title": "Video"
+    }
+  },
+  "5": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "4",
+        0
+      ],
+      "filename_prefix": "pv/selftest/out",
+      "format": "auto",
+      "codec": "auto",
+      "format.codec": "auto"
+    },
+    "_meta": {
+      "title": "Save video"
+    }
+  },
+  "6": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "3",
+        0
+      ],
+      "filename_prefix": "pv/selftest/out_frames/f"
+    },
+    "_meta": {
+      "title": "Save frames"
+    }
+  }
+}

@@ -1,0 +1,70 @@
+# PixelVerse Studio - guide for studios
+
+## Install
+1. Run `PixelVerseStudio-Setup-<version>.exe` (per-user install, no administrator rights needed) or unzip the portable zip anywhere.
+2. Start **PixelVerse Studio**. The first start creates a workspace in `Documents\PixelVerse` (change it with `--workspace D:\Work`).
+   All shots, renders, notes, approvals and settings live there; uninstalling the app never deletes it.
+3. Open **Connectors** and follow the red/amber items top to bottom:
+   | Connector | What the button does |
+   |---|---|
+   | Python tools | creates a private environment (numpy, OpenEXR, Pillow, and the `bpy` module) from Python 3.11; shows the command and size first |
+   | Blender 4.5 | links an installed Blender 4.5, or uses the `bpy` module from the environment above |
+   | FFmpeg | finds it, or installs the full build with winget |
+   | ComfyUI | finds a running server or an install; can install the portable build; shows every model with its exact size before downloading |
+   | Maya / Houdini / Unreal | optional: only used to show paths. Scenes come in as FBX, Alembic or USD files |
+   | After Effects / Nuke | link the program; hand-off scripts are generated in **Hand-off** |
+   | AI providers | local ComfyUI (built in), your own ComfyUI workflow, or a cloud API |
+
+## Daily use
+* **Shots** lists every shot with its two approval gates. **+ New shot** starts from the built-in test scene, your `.blend`, or an FBX / Alembic / USD export.
+* Open a shot: the pipeline on the left runs each step as a background job; the middle shows the blockout movie (previous and revised side by side, locked together, frame number burned in); the right takes notes and approvals.
+* **Several windows**: *Open in new window* (bottom of the sidebar) opens the current view in its own window, e.g. the Queue on one screen and a shot review on another. Windows share one server and stay in sync.
+* **Several outputs at once**: jobs run in lanes (one Blender job, one local GPU job, up to three cloud jobs and two light jobs at the same time; the numbers are fixed in this version). *AI look variants* queues many looks (seeds × strengths) in one click and shows them side by side; the director approves one.
+* **Pixel crop**: on a look variant, *Pixel crop (centre)* makes a side-by-side of the CG and the look at native pixels (shown 2x). It judges detail at the AI preview's own resolution; it does not prove 4K quality, which needs the final render.
+* **Approvals** are stored against the exact `.blend` and the exact preview movie. Edit the scene, or replace the preview, and the gate reopens by itself. **Final 4K** stays locked until both gates are approved.
+
+## Maya, Houdini, Unreal → Studio
+Export a single file that contains the geometry, the shot camera and any lights, with animation baked over the shot's frame range:
+* **Maya**: `File > Export All` as FBX (bake animation; Y-up is converted automatically), or Alembic (`AbcExport`, include the camera) or USD (mayaUSD plug-in).
+* **Houdini**: an Alembic ROP or USD ROP covering the camera and geometry.
+* **Unreal**: export the Level Sequence's camera and static meshes as FBX, or export the level as USD.
+Then **New shot → Import**. If the export is in centimetres, enter `0.01` as metres per unit. The import report lists every assumption and warning (missing camera, missing lights, odd scale). Menu names differ between versions; check your version's documentation.
+Alembic carries no materials; FBX and USD carry simple ones only. Procedural or node-based materials do not survive any of these formats.
+
+## After Effects (keying and masking) and Nuke (compositing)
+**Hand-off → After Effects** writes a `.jsx` that builds a comp: AI look on top (with your keying plug-in applied if you enter its effect match name), the guide mask as a luma matte, the CG beauty underneath. Run it from *File > Scripts > Run Script File*.
+**Hand-off → Nuke** writes a Python script that builds the comp (CG, look with mask in alpha, Merge over, half-float EXR write) and, if you list other shots, a cross-dissolve between consecutive shots. Run `Nuke -t <script>` or paste it into the Script Editor.
+Both scripts reference your EXR and look files where they are; nothing is duplicated.
+
+### Live-action shots: key the green/blue screen, replace the background with the Blender render
+CorridorKey 2.0 (CK2.0, corridorkey.com) is a neural green/blue-screen keyer. It is a keyer, not a roto tool and not Roto Brush: draw any roto matte yourself in After Effects and feed it to the keyer as its alpha hint.
+1. **Hand-off → Live-action plate**: give the plate (movie, folder of frames, or one frame of a sequence), an optional alpha-hint matte, and the keyer's effect match name. The app writes an After Effects script that builds the comp, adds the effect and queues a render of the keyed foreground into `shots/<shot>/plate/keyed/`.
+2. In After Effects: run the script, pick the AlphaHint layer and the output mode inside the keyer, confirm the render-queue Output Module is RGB + Alpha (EXR or PNG), render. Match name: apply the keyer to any layer and run `tools/ae_print_matchnames.jsx`.
+3. **Hand-off → Nuke**: enter the keyed foreground folder (or one frame), tick or untick "premultiplied" to match the keyer's output mode, optionally a colour space. The Nuke script merges the foreground **over the Blender render** (or over the AI look composited on it), re-times it to start with the CG, and writes a half-float EXR. Frame numbering and padding are read from the files on disk. A warning appears if the frame counts differ.
+Needed beforehand: a Blender camera that matches the plate's camera (this app does not track cameras) and a rendered background of the same length. The keyed foreground applies to the first shot of a blend only.
+CorridorKey's site lists an NVIDIA RTX 30 series or newer GPU (20 series beta) and does not name the After Effects effect, so the match name must be read from your install. Its manual lists the After Effects plug-in for Mac; check the download page for Windows before buying. Not tested with the real plug-in.
+
+### No After Effects? The free CorridorKey CLI
+There is also a free command-line CorridorKey (github.com/nikopueringer/CorridorKey; a different product from the paid 2.0 plug-in). Its licence is a Creative Commons non-commercial-style licence with a note on commercial use: read it, and contact the author where it asks, before using it in paid work. It needs an NVIDIA GPU with CUDA 12.8+ drivers on Windows.
+Link its folder under Connectors, then **Hand-off → Prepare CorridorKey folder**: the app lays out `Input/` and `AlphaHint/` (hard-linked, so no extra disk space on the same drive) and writes a `.bat` with the commands from its README. A rough black-and-white alpha hint is required: a rough chroma key or a Roto Brush matte. Run the `.bat` yourself; the app does not run it because its arguments were not checked against a real install. Afterwards give the Nuke hand-off the clip's `Processed/` folder (premultiplied, linear). `FG/` is straight colour in sRGB primaries and needs converting.
+
+### Solved camera for live-action shots
+Export the solved camera (and any proxy geometry) from Mocha Pro, SynthEyes, Blender or Maya as FBX, Alembic or USD with a key on every frame, then use **New shot → Import** with the plate's size (`--plate-size 3840x2160`). The import report shows lens, sensor, key range, and warns if the camera is not keyed, does not cover the frame range, or the plate's aspect differs from the shot's. Tracking itself is not done by this app; check lens and sensor fit against your tracker.
+
+### Footage without a green screen: rotoed elements + 3D mid-ground (LTX Alpha Gen)
+For a plate with no green screen where some elements must stay in front of 3D objects you add. Comp order: **plate → 3D mid-ground → the matted element of the plate on top.**
+1. **Hand-off → No green screen → Prepare clips.** The app cuts the plate to the model's limits (at most 1920×1088, sides divisible by 32 with padding, at most 121 frames per clip, frame count 8n+1) into `plate/alpha_gen/<name>/in/` and writes the model settings into a README there.
+2. Run the clips through **LTX Alpha Gen** yourself (LTX-2.5 22B with the Alpha Gen adapter, empty prompt). The docs describe it as needing very large GPUs for Full-HD clips and I expect it not to fit your 16 GB card comfortably; a hosted service (fal, DeepInfra list it) means uploading the plate, so only with your studio's approval. Save the results as `out/seg_001.mp4`, `seg_002.mp4`, ...
+3. **Join results into a matte**: you get grey frames at the plate's own size and frame numbers in `matte/`.
+4. Tick **transparent background** and re-render the EXRs so the 3D has an alpha channel, then give the Nuke card the plate and the matte folder (optional erode/soften). The same matte folder can be the alpha hint for CorridorKey.
+Limits: the model chooses the "main subject" itself, so you cannot pick an element; matte can jump where clips join (the app warns which frames); fine edges, glass, smoke and motion blur need checking; a licence (LTX-2.x Community License) applies. Shadows and contact between the 3D and the plate are not created: add them in Nuke. The camera must match the plate (solved camera import above).
+
+## Cloud AI providers
+Cloud use is off until you add a provider. Then: only the guide videos (depth, mask) listed in the confirmation dialog are sent; the `.blend`, EXRs and CG beauty never are. The person who accepts is recorded in the shot's history. API keys are stored in Windows Credential Manager (or DPAPI) for that Windows user, never in the project folder. Check your NDA and the provider's data terms before using one.
+The provider definition is a JSON description of the service's submit → poll → download calls (a template is pre-filled). No vendor-specific adapters are included.
+
+## Troubleshooting
+* A job failed: **Queue**, click the job, read the log. The last lines name the problem.
+* "Python tools environment is not set up": Connectors → Python tools → Create environment.
+* ComfyUI says models are missing: Connectors → ComfyUI → Download missing models (the sizes are shown first; the 14B model is about 35 GB).
+* Windows SmartScreen warns on the first start: the installer is not code-signed unless your studio signs it (see `build_windows.ps1`).

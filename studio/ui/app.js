@@ -1,0 +1,384 @@
+"use strict";
+/* PixelVerse Studio UI. No framework, no build step. Data is only ever put into the page with textContent. */
+const Q = new URLSearchParams(location.search);
+const T = Q.get("t") || sessionStorage.getItem("pvt") || "";
+try { sessionStorage.setItem("pvt", T); } catch (e) {}
+const $ = (s, r = document) => r.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "value") e.value = v; else if (k === "checked") e.checked = !!v; else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(9)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "X-PV-Token": T, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const mediaUrl = (shot, rel, sha) => `/media/${encodeURIComponent(shot)}/${rel.split("/").map(encodeURIComponent).join("/")}?t=${encodeURIComponent(T)}&v=${(sha || "").slice(0, 12)}`;
+function toast(msg, bad) { const t = h("div", { class: "toast" + (bad ? " err" : "") }, msg); $("#toasts").append(t); setTimeout(() => t.remove(), bad ? 9000 : 4500); }
+async function guard(fn) { try { return await fn(); } catch (e) { toast(e.message, true); } }
+const badge = (s, label) => h("span", { class: "badge " + s }, label || String(s).replace(/_/g, " "));
+const ago = iso => { if (!iso) return ""; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
+const hasPicker = () => window.pywebview && window.pywebview.api && window.pywebview.api.pick_file;
+async function pick(kind) { try { return hasPicker() ? await window.pywebview.api.pick_file(kind) : null; } catch (e) { return null; } }
+
+function modal(title, body, buttons) {
+  const m = $("#modal"); m.innerHTML = ""; m.hidden = false;
+  const close = () => { m.hidden = true; m.innerHTML = ""; };
+  m.append(h("div", { class: "dlg" }, h("h3", {}, title), body, h("div", { class: "row", style: "margin-top:14px;justify-content:flex-end" },
+    ...(buttons || [{ label: "Close" }]).map(b => h("button", { class: b.cls || "", onclick: async () => { if (b.fn) { const r = await guard(() => b.fn()); if (r === false) return; } close(); } }, b.label)))));
+  return close;
+}
+function pathField(id, placeholder, kind, value) {
+  const i = h("input", { type: "text", id, placeholder, class: "full", value: value || "" });
+  return h("div", { class: "row", style: "flex-wrap:nowrap" }, i, hasPicker() ? h("button", { onclick: async () => { const p = await pick(kind); if (p) i.value = p; } }, "Browse") : null);
+}
+
+/* ------------------------------------------------------------------ state shared by views */
+let CUR = null, TIMER = null, SIG = "";
+const keep = {};                                    // persistent nodes (videos, forms) so redraws never interrupt playback or typing
+function persistent(key, make) { return keep[key] || (keep[key] = make()); }
+function route() {
+  const [, name = "dashboard", arg] = location.hash.split("/");
+  return { name, arg: arg && decodeURIComponent(arg) };
+}
+function go(hash) { location.hash = hash; }
+async function render(force) {
+  const r = route();
+  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name || (a.dataset.r === "dashboard" && ["shot", "variants"].includes(r.name))));
+  const fn = VIEWS[r.name] || VIEWS.dashboard;
+  const data = await fn.load(r.arg).catch(e => ({ __err: e.message }));
+  const sig = r.name + "|" + r.arg + "|" + JSON.stringify(data, (k, v) => (k === "events" || k === "now") ? undefined : v);
+  if (!force && sig === SIG) return;
+  SIG = sig;
+  const v = $("#view"); const top = v.scrollTop; v.innerHTML = "";
+  if (data.__err) v.append(h("div", { class: "card" }, h("h3", {}, "Something went wrong"), h("p", { class: "err" }, data.__err)));
+  else fn.draw(v, data, r.arg);
+  v.scrollTop = top;
+}
+async function refreshChrome() {
+  try {
+    const o = await api("/api/overview");
+    $("#ws").textContent = o.workspace; const q = o.jobs.queued + o.jobs.running; $("#qcount").textContent = q || "";
+    CUR = o;
+  } catch (e) { $("#ws").textContent = "disconnected"; }
+}
+window.addEventListener("hashchange", () => { SIG = ""; render(true); });
+$("#newwin").onclick = () => { const url = location.origin + "/" + location.search + location.hash; if (window.pywebview && window.pywebview.api && window.pywebview.api.open_window) window.pywebview.api.open_window(location.hash || "#/dashboard"); else window.open(url, "_blank", "width=1280,height=860"); };
+async function tick() { await refreshChrome(); await render(false); }
+tick(); TIMER = setInterval(tick, 3000);
+
+const VIEWS = {};
+
+/* ------------------------------------------------------------------ dashboard */
+VIEWS.dashboard = {
+  async load() { const [o, c] = await Promise.all([api("/api/overview"), api("/api/connectors")]); return { o, c }; },
+  draw(v, { o, c }) {
+    const health = [["Python tools", c.python_env.ok], ["Blender", c.blender.ok], ["FFmpeg", c.ffmpeg.ok], ["ComfyUI", c.comfyui.ok]];
+    const bad = health.filter(x => !x[1]).length;
+    $("#ccount").textContent = bad || "";
+    v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, "Shots"), h("p", { class: "sub" }, "Each shot goes through two director approvals before the expensive steps run.")),
+      h("button", { class: "pri", onclick: newShotDialog }, "+ New shot")));
+    v.append(h("div", { class: "row", style: "margin-bottom:16px" }, ...health.map(([n, ok]) => h("a", { href: "#/connectors", class: "badge " + (ok ? "ready" : "blocked"), style: "text-decoration:none" }, h("span", { class: "dot " + (ok ? "ok" : "warn") }), n))));
+    if (bad) v.append(h("div", { class: "warnbox" }, "Some connectors need setup before every step can run. ", h("a", { href: "#/connectors", style: "color:inherit" }, "Open Connectors")));
+    if (!o.shots.length) { v.append(h("div", { class: "empty" }, h("h3", {}, "No shots yet"), h("p", {}, "Start with a built-in test scene, register your own .blend, or import an FBX / Alembic / USD export from Maya, Houdini or Unreal."), h("button", { class: "pri", onclick: newShotDialog }, "Create your first shot"))); return; }
+    v.append(h("div", { class: "grid g3" }, ...o.shots.map(s => h("div", { class: "card click", onclick: () => go("#/shot/" + s.shot) },
+      h("div", { class: "row sp" }, h("h3", {}, s.shot), h("span", { class: "dim" }, s.latest)),
+      h("p", { class: "dim", style: "margin:2px 0 10px;min-height:20px" }, s.description || s.route || ""),
+      h("div", { class: "row" }, badge(s.scene, "scene: " + s.scene.replace(/_/g, " ")), badge(s.look, "look: " + s.look.replace(/_/g, " "))),
+      h("div", { class: "row", style: "margin-top:10px" }, s.released ? badge("approved", "released for final") : null, s.open_notes ? badge("awaiting_review", s.open_notes + " open note(s)") : null, s.looks ? h("span", { class: "dim" }, s.looks + " look variant(s)") : null)))));
+  }
+};
+function newShotDialog() {
+  const name = h("input", { type: "text", id: "ns-name", placeholder: "SH010", class: "full" });
+  let route = "B";
+  const extra = h("div", {});
+  const draw = () => {
+    extra.innerHTML = "";
+    if (route === "A") extra.append(h("label", {}, "Path to the .blend file (a copy is registered; your original is never touched)"), pathField("ns-blend", "D:/projects/shot.blend", "blend"));
+    if (route === "import") extra.append(h("label", {}, "Exported scene (.fbx, .abc, .usd, .usda, .usdc, .usdz)"), pathField("ns-src", "D:/exports/shot.abc", "scene"),
+      h("label", {}, "Units: metres per scene unit (0.01 if the export is in centimetres, leave empty if unsure)"), h("input", { type: "number", id: "ns-mpu", step: "any", placeholder: "1" }));
+    if (route === "B") extra.append(h("p", { class: "dim" }, "Builds the standard test shot: a camera trucks past a pillar and reveals a textured facade with a reflective window. Use it to check your whole setup end to end."));
+  };
+  const opts = [["B", "Test scene (built for you)"], ["A", "My .blend file"], ["import", "Import from Maya / Houdini / Unreal"]];
+  const seg = h("div", { class: "seg" }, ...opts.map(([k, l]) => h("label", {}, h("input", { type: "radio", name: "route", checked: k === "B", onchange: () => { route = k; draw(); } }), l)));
+  draw();
+  modal("New shot", h("div", {}, h("label", {}, "Shot name"), name, h("label", {}, "Start from"), seg, extra), [{ label: "Cancel" }, { label: "Create", cls: "pri", fn: async () => {
+    const d = { shot: name.value.trim(), route }; if (route === "A") d.blend = $("#ns-blend").value.trim(); if (route === "import") { d.src = $("#ns-src").value.trim(); d.meters_per_unit = $("#ns-mpu").value; }
+    const r = await api("/api/shot/create", d); toast("Creating " + d.shot + " ... see Queue"); setTimeout(() => go("#/shot/" + d.shot), 1500); return true; } }]);
+}
+
+/* ------------------------------------------------------------------ queue */
+VIEWS.queue = {
+  async load() { return { jobs: await api("/api/jobs"), o: await api("/api/overview") }; },
+  draw(v, { jobs, o }, arg) {
+    v.append(h("h1", {}, "Queue"), h("p", { class: "sub" }, "Jobs run in lanes so independent work happens at the same time: ", Object.entries(o.lanes).map(([k, n]) => `${k} ×${n}`).join("  ·  ")));
+    if (!jobs.length) { v.append(h("div", { class: "empty" }, "Nothing has run yet.")); return; }
+    const logbox = persistent("logbox", () => h("div", { class: "log" }, ""));
+    const logTitle = persistent("logtitle", () => h("h2", {}, "Log"));
+    v.append(h("div", { class: "card", style: "padding:0;overflow:auto" }, h("table", {}, h("thead", {}, h("tr", {}, ...["Job", "Shot", "Lane", "Status", "Started", ""].map(x => h("th", {}, x)))),
+      h("tbody", {}, ...jobs.map(j => h("tr", { class: "click", onclick: () => showLog(j, logbox, logTitle) }, h("td", {}, j.title, j.note ? h("div", { class: "dim" }, j.note) : null), h("td", {}, j.shot || ""), h("td", {}, j.lane), h("td", {}, badge(j.status)), h("td", { class: "dim" }, ago(j.started || j.created)),
+        h("td", {}, ["queued", "running"].includes(j.status) ? h("button", { class: "sm bad", onclick: e => { e.stopPropagation(); guard(() => api("/api/jobs/cancel", { id: j.id })); } }, "Cancel") : null)))))));
+    v.append(h("div", { style: "margin-top:16px" }, logTitle, logbox));
+  }
+};
+let LOGJOB = null;
+async function showLog(j, box, title) { LOGJOB = j.id; title.textContent = "Log: " + j.title; const r = await api(`/api/jobs/${j.id}/log`); box.textContent = r.log || "(empty)"; box.scrollTop = box.scrollHeight; }
+setInterval(async () => { if (LOGJOB && route().name === "queue" && keep.logbox) { try { const r = await api(`/api/jobs/${LOGJOB}/log`); if (keep.logbox.textContent !== r.log) { keep.logbox.textContent = r.log; keep.logbox.scrollTop = keep.logbox.scrollHeight; } } catch (e) {} } }, 2000);
+
+/* ------------------------------------------------------------------ settings */
+VIEWS.settings = {
+  async load() { return await api("/api/overview"); },
+  draw(v, o) {
+    const d = o.defaults;
+    const field = (label, sec, key, val, type = "text", hint) => { const i = h("input", { type, value: val, class: "full" }); i.onchange = () => guard(async () => { await api("/api/settings", { section: sec, key, value: type === "number" ? Number(i.value) : i.value }); toast("saved"); }); return h("div", {}, h("label", {}, label), i, hint ? h("div", { class: "cap" }, hint) : null); };
+    v.append(h("h1", {}, "Settings"), h("p", { class: "sub" }, "Saved to pixelverse.toml in your workspace. New shots use these defaults."));
+    v.append(h("div", { class: "grid g2" },
+      h("div", { class: "card" }, h("h2", {}, "Shot defaults"), field("First frame", "defaults", "frame_start", d.frame_start, "number"), field("Last frame", "defaults", "frame_end", d.frame_end, "number"), field("Frame rate", "defaults", "fps", d.fps, "number")),
+      h("div", { class: "card" }, h("h2", {}, "Sizes"), field("Preview width", "defaults", "preview_w", d.preview_w, "number"), field("Preview height", "defaults", "preview_h", d.preview_h, "number"), field("Final width", "defaults", "final_w", d.final_w, "number"), field("Final height", "defaults", "final_h", d.final_h, "number")),
+      h("div", { class: "card" }, h("h2", {}, "Quality"), field("Preview EXR samples", "defaults", "preview_exr_samples", d.preview_exr_samples, "number"), field("Final samples", "defaults", "final_samples", d.final_samples, "number"),
+        field("EXR colour depth", "defaults", "exr_depth", d.exr_depth, "text", '"16" = half float, about half the disk; data passes stay 32-bit'), field("Blockout renderer", "defaults", "blockout_engine", d.blockout_engine, "text", 'WORKBENCH (fast, ignores lights and fog) or CYCLES (lighting review)')),
+      h("div", { class: "card" }, h("h2", {}, "Machine"), field("Render device", "blender", "device", "GPU", "text", "GPU or CPU"), h("p", { class: "dim" }, "API keys are stored by: " + o.secrets_backend))));
+  }
+};
+
+/* ------------------------------------------------------------------ shot (pipeline + director review) */
+const SV = { ver: null, prev: null };
+const GROUPS = ["timing", "lights", "geometry", "materials", "render", "camera"];
+VIEWS.shot = {
+  async load(shot) { const [S, jobs] = await Promise.all([api("/api/shots/" + encodeURIComponent(shot)), api("/api/jobs")]); return { S, jobs: jobs.filter(j => j.shot === shot).slice(0, 12) }; },
+  draw(v, { S, jobs }, shot) {
+    const vs = S.versions; if (!vs.length) { v.append(h("div", { class: "empty" }, "No versions")); return; }
+    if (!SV.ver || !vs.find(x => x.version === SV.ver) || SV.shot !== shot) { SV.ver = vs[vs.length - 1].version; SV.shot = shot; }
+    const i = vs.findIndex(x => x.version === SV.ver), V = vs[i], g = V.gates, prevs = vs.slice(0, i);
+    if (!prevs.find(p => p.version === SV.prev)) SV.prev = prevs.length ? prevs[prevs.length - 1].version : "";
+    const run = (action, extra = {}) => guard(async () => { const r = await api("/api/run", { shot, version: SV.ver, action, ...extra }); toast("Queued: " + action); return r.job; });
+    const active = jobs.filter(j => ["queued", "running"].includes(j.status));
+    const sceneOK = g.scene.state === "approved", relOK = g.released;
+
+    v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, shot, " ", h("span", { class: "dim" }, SV.ver)), h("p", { class: "sub" }, V.route || "")),
+      h("div", { class: "row" }, h("select", { onchange: e => { SV.ver = e.target.value; SIG = ""; render(true); } }, ...vs.map(x => h("option", { value: x.version, selected: x.version === SV.ver }, x.version))),
+        prevs.length ? h("select", { title: "compare with", onchange: e => { SV.prev = e.target.value; SIG = ""; render(true); } }, h("option", { value: "" }, "no comparison"), ...prevs.map(p => h("option", { value: p.version, selected: p.version === SV.prev }, "vs " + p.version))) : null,
+        h("button", { onclick: () => guard(async () => { await api("/api/revise", { shot, from: SV.ver }); toast("Creating the next version ..."); }) }, "New revision"), h("button", { onclick: () => go("#/variants/" + shot) }, "AI look variants"), h("button", { onclick: () => go("#/handoff/" + shot) }, "Hand-off"))));
+    if (V.warnings && V.warnings.length) v.append(h("div", { class: "warnbox" }, h("b", {}, "Import warnings"), ...V.warnings.map(w => h("div", {}, w))));
+    if (active.length) v.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "row" }, h("b", {}, "Running now"), ...active.map(j => h("span", {}, badge(j.status), " ", j.title)), h("a", { href: "#/queue" }, "open queue"))));
+
+    /* left: pipeline */
+    const step = (n, title, sub, ok, buttons, gate) => h("div", { class: "step" + (ok ? " ok" : "") + (gate ? " gate" : "") }, h("div", { class: "num" }, ok ? "✓" : n), h("div", {}, h("b", {}, title), h("small", {}, sub)), h("div", { class: "row" }, buttons));
+    const R = V.renders || {};
+    const left = h("div", { class: "card" }, h("h2", {}, "Pipeline"), h("div", { class: "steps" },
+      step(1, "Inspect scene", V.has.inspect ? "report + fingerprints saved" : "camera, lights, materials, missing files", V.has.inspect, h("button", { class: "sm", onclick: () => run("inspect") }, V.has.inspect ? "Re-run" : "Run")),
+      step(2, "Blockout movie", g.scene.preview ? `${g.scene.preview.frames} frames ${g.scene.preview.size.join("×")}` : "numbered preview for the director", !!g.scene.preview && g.scene.state !== "stale_preview", h("button", { class: "sm", onclick: () => run("blockout") }, g.scene.preview ? "Re-render" : "Render")),
+      step(3, "EXR test + check", R.sample ? `${R.sample.frames} frames ${R.sample.size.join("×")}${V.has.verify_sample ? ", verified" : ""}` : "all passes, checked on pixel values", !!R.sample && V.has.verify_sample, h("button", { class: "sm", onclick: async () => { const a = await run("exr", { kind: "sample" }); if (a) run("verify", { kind: "sample", after: [a] }); } }, R.sample ? "Re-run" : "Run")),
+      step(4, "Gate 1: scene approval", g.scene.state.replace(/_/g, " "), sceneOK, badge(g.scene.state), true),
+      step(5, "EXR for the AI", R.preview ? `${R.preview.frames} frames ${R.preview.size.join("×")}` : "locked until gate 1", !!R.preview, h("button", { class: "sm", disabled: !sceneOK, onclick: () => run("exr", { kind: "preview" }) }, R.preview ? "Re-run" : "Render")),
+      step(6, "AI guides", V.has.guides_preview ? "depth, normal, mask, beauty" : "from the EXR", V.has.guides_preview, h("button", { class: "sm", disabled: !sceneOK || !R.preview, onclick: () => run("guides", { kind: "preview" }) }, V.has.guides_preview ? "Re-run" : "Build")),
+      step(7, "AI look variants", (g.look.variants || []).length ? (g.look.variants.length + " variant(s)") : "one or many, in parallel", (g.look.variants || []).length > 0, h("button", { class: "sm", disabled: !V.has.guides_preview, onclick: () => go("#/variants/" + shot) }, "Open")),
+      step(8, "Gate 2: look approval", g.look.state.replace(/_/g, " "), g.look.state === "approved", badge(g.look.state), true),
+      step(9, "Final 4K", relOK ? "released: both approvals match" : "locked until both gates are approved", false, h("div", { class: "row" }, h("button", { class: "sm", onclick: () => run("final") }, "Plan"), h("button", { class: "sm ok", disabled: !relOK, onclick: () => finalDialog(shot, V) }, "Start…")))));
+
+    /* centre: players, frame stepper, note form */
+    const A = persistent("vidA", () => h("video", { controls: true, muted: true, playsinline: true, preload: "auto" }));
+    const B = persistent("vidB", () => h("video", { controls: true, muted: true, playsinline: true, preload: "auto" }));
+    const pv = g.scene.preview, pp = prevs.find(p => p.version === SV.prev)?.gates.scene.preview;
+    const setSrc = (el, p) => { const u = p ? mediaUrl(shot, p.movie, p.sha256) : ""; if (el.dataset.u !== u) { el.dataset.u = u; if (u) el.src = u; else el.removeAttribute("src"); } };
+    setSrc(A, pv); setSrc(B, pp);
+    const fnum = persistent("fnum", () => h("b", { class: "mono" }, "-"));
+    const fr = () => Math.min(S.frame_end, S.frame_start + Math.floor(A.currentTime * S.fps + 1e-6));
+    const seek = f => { const t = (f - S.frame_start + 0.5) / S.fps; A.currentTime = t; if (pp) B.currentTime = t; };
+    A.ontimeupdate = () => { fnum.textContent = fr(); if (pp && Math.abs(B.currentTime - A.currentTime) > 0.05) B.currentTime = A.currentTime; };
+    A.onplay = () => pp && B.play(); A.onpause = () => B.pause();
+    const f0 = persistent("f0", () => h("input", { type: "text", size: 4 })), f1 = persistent("f1", () => h("input", { type: "text", size: 4 }));
+    const txt = persistent("ntxt", () => h("textarea", { rows: 3, placeholder: "Keep the camera and timing, reduce the fog so the entrance stays visible" }));
+    const by = persistent("nby", () => { const i = h("input", { type: "text", placeholder: "your name" }); try { i.value = localStorage.getItem("pv_by") || ""; } catch (e) {} return i; });
+    const chg = persistent("nchg", () => h("div", { class: "row" }, ...GROUPS.map(x => h("label", { style: "margin:0;display:flex;gap:4px;align-items:center;color:var(--fg)" }, h("input", { type: "checkbox", value: x }), x))));
+    const centre = h("div", {},
+      h("div", { class: "card" }, !pv ? h("div", { class: "empty" }, "No blockout yet. Render it in step 2.") : h("div", { class: "vids" + (pp ? "" : " one") }, h("div", {}, h("div", { class: "cap" }, SV.ver + " (revised)"), A), pp ? h("div", {}, h("div", { class: "cap" }, SV.prev + " (previous)"), B) : null),
+        pv ? h("div", { class: "row", style: "margin-top:10px" }, h("button", { onclick: () => { A.pause(); seek(Math.max(S.frame_start, fr() - 1)); } }, "◀ frame"), h("button", { onclick: () => A.paused ? A.play() : A.pause() }, "Play / pause"), h("button", { onclick: () => { A.pause(); seek(Math.min(S.frame_end, fr() + 1)); } }, "frame ▶"),
+          h("span", {}, "frame ", fnum, " of ", S.frame_start + "–" + S.frame_end), h("button", { onclick: () => { f0.value = fr(); if (!f1.value) f1.value = fr(); } }, "Note start"), h("button", { onclick: () => f1.value = fr() }, "Note end")) : null,
+        pv ? h("div", { class: "cap" }, "The frame number is burned into the picture. Both players are locked together.") : null),
+      h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "Revision note"), h("div", { class: "row" }, h("span", {}, "frames"), f0, "–", f1), h("label", {}, "What should change"), txt, h("label", {}, "These elements may change (everything else must stay as approved)"), chg, h("label", {}, "Name"), by,
+        h("div", { class: "row", style: "margin-top:10px" }, h("button", { onclick: () => guard(async () => { try { localStorage.setItem("pv_by", by.value); } catch (e) {} const a = f0.value || fr(), b = f1.value || a; const r = await api("/api/note", { shot, version: SV.ver, frames: a + "-" + b, text: txt.value, by: by.value || "director", change: [...chg.querySelectorAll("input:checked")].map(x => x.value) }); txt.value = ""; toast("saved " + r.id); SIG = ""; render(true); }) }, "Save note"))));
+
+    /* right: decision + notes */
+    const notes = S.notes.filter(n => n.version === SV.ver || V.addresses.includes(n.id));
+    const okScene = ["awaiting_review", "reopened"].includes(g.scene.state), okLook = ["awaiting_review", "reopened"].includes(g.look.state);
+    const approve = (gate) => { if (!by.value.trim()) return toast("enter your name first", true); modal(`Approve the ${gate} gate?`, h("p", {}, `${shot} ${SV.ver} will be approved by ${by.value.trim()}. The approval is stored against the exact .blend and preview file shown here; if either changes, review reopens.`), [{ label: "Cancel" }, { label: "Approve", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: SV.ver, gate, by: by.value.trim() }); toast("approved"); SIG = ""; render(true); } }]); };
+    const right = h("div", {}, h("div", { class: "card" }, h("h2", {}, "Decision"), h("div", { class: "row" }, badge(g.scene.state, "scene: " + g.scene.state.replace(/_/g, " ")), badge(g.look.state, "look: " + g.look.state.replace(/_/g, " "))),
+      g.scene.detail ? h("p", { class: "dim" }, g.scene.detail) : null, g.open_notes ? h("p", { class: "warnbox" }, g.open_notes + " open note(s) must be resolved before approval.") : null,
+      h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "ok", disabled: !okScene || g.open_notes > 0, onclick: () => approve("scene") }, "Approve scene"), h("button", { class: "ok", disabled: !okLook || g.open_notes > 0, onclick: () => go("#/variants/" + shot) }, "Choose AI look…")),
+      h("div", { class: "cap" }, relOK ? "Released: both approvals match the files on disk." : "Final rendering stays locked until both gates are approved.")),
+      h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "Notes"), notes.length ? notes.map(n => h("div", { class: "note" }, h("div", { class: "row" }, h("b", {}, n.id), badge(n.status === "open" ? "awaiting_review" : "approved", n.status), h("small", { class: "dim" }, `${n.version} f${n.frame_start}–${n.frame_end} · ${n.by}`)),
+        h("div", {}, n.text), h("small", { class: "dim" }, n.change.length ? "may change: " + n.change.join(", ") : "nothing else may change"), n.status === "open" ? h("div", {}, h("button", { class: "sm", onclick: () => modal("Mark note addressed", h("p", {}, "Addressed in " + vs[vs.length - 1].version + "?"), [{ label: "Cancel" }, { label: "Yes", cls: "pri", fn: async () => { await api("/api/resolve", { shot, id: n.id, in: vs[vs.length - 1].version }); SIG = ""; render(true); } }]) }, "Mark addressed")) : null)) : h("div", { class: "dim" }, "No notes yet.")),
+      i > 0 ? h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "Check preserved elements"), h("p", { class: "dim" }, "Compares " + SV.prev + " with " + SV.ver + " and flags changes no note asked for."), h("button", { onclick: () => run("compare", { old: SV.prev || prevs[prevs.length - 1].version, new: SV.ver }) }, "Compare versions")) : null);
+    v.append(h("div", { class: "layout" }, left, centre, right));
+  }
+};
+function finalDialog(shot, V) {
+  const c = h("input", { type: "checkbox" });
+  modal("Start the final 4K render?", h("div", {}, h("p", {}, "This renders the full-size EXR set and builds the final guides. It can take hours and tens of GB of disk. Run 'Plan' first to see the size estimate."), h("label", { style: "display:flex;gap:8px;align-items:center;color:var(--fg)" }, c, "I have read the plan and want to start")),
+    [{ label: "Cancel" }, { label: "Start", cls: "pri", fn: async () => { if (!c.checked) { toast("tick the box to confirm", true); return false; } await api("/api/run", { shot, version: V.version, action: "final", confirm: true }); toast("Final render queued"); } }]);
+}
+
+/* ------------------------------------------------------------------ AI look variants */
+VIEWS.variants = {
+  async load(shot) { const [S, P, jobs] = await Promise.all([api("/api/shots/" + encodeURIComponent(shot)), api("/api/providers"), api("/api/jobs")]); return { S, P, jobs: jobs.filter(j => j.shot === shot && j.title.startsWith("Look")).slice(0, 12) }; },
+  draw(v, { S, P, jobs }, shot) {
+    const V = S.versions[S.versions.length - 1], g = V.gates, vars = g.look.variants || [];
+    v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, shot, " · AI look ", h("span", { class: "dim" }, V.version)), h("p", { class: "sub" }, "Generate several looks at once, compare them side by side, approve one.")), h("button", { onclick: () => go("#/shot/" + shot) }, "← Back to shot")));
+    const ready = V.has.guides_preview && g.scene.state === "approved";
+    if (!ready) v.append(h("div", { class: "warnbox" }, g.scene.state !== "approved" ? "The scene gate has to be approved before any AI look can be made." : "Build the AI guides first (shot page, step 6)."));
+    const cfg = persistent("vcfg:" + shot, () => {
+      const prov = h("select", { id: "v-prov" }), prompt = h("textarea", { id: "v-prompt", rows: 3, placeholder: "cinematic photograph, brick facade, soft evening light, film grain" });
+      const seeds = h("input", { type: "text", id: "v-seeds", value: "1, 2, 3", class: "full" }), str = h("input", { type: "text", id: "v-str", value: "1.0", class: "full" }), ref = pathField("v-ref", "optional reference still", "image");
+      const by = h("input", { type: "text", id: "v-by", class: "full", placeholder: "your name" });
+      return { prov, prompt, seeds, str, ref, by };
+    });
+    cfg.prov.innerHTML = ""; P.forEach(p => cfg.prov.append(h("option", { value: p.id }, (p.local ? "Local · " : "Cloud · ") + p.name)));
+    const parse = s => s.split(/[,\s]+/).filter(Boolean);
+    const generate = () => guard(async () => {
+      const p = P.find(x => x.id === cfg.prov.value), seeds = parse(cfg.seeds.value).map(Number), strs = parse(cfg.str.value).map(Number);
+      if (!seeds.length || !strs.length || [...seeds, ...strs].some(isNaN)) throw new Error("seeds and strengths must be numbers");
+      const variants = []; for (const s of seeds) for (const k of strs) variants.push({ seed: s, strength: k });
+      const body = { shot, version: V.version, variants: variants.slice(0, 12), provider: p.id, prompt: cfg.prompt.value, by: cfg.by.value };
+      const refv = $("#v-ref"); if (refv && refv.value) body.ref = refv.value;
+      const send = async (consent) => { await api("/api/variants", { ...body, accept_cloud_upload: consent }); toast(`${Math.min(12, variants.length)} look job(s) queued`); };
+      if (p.local) return send(false);
+      const man = await api(`/api/cloud-manifest/${shot}/${V.version}/${p.id}`);
+      modal("Send guide videos to a cloud service?", h("div", {}, h("p", {}, "These files will leave this computer and go to ", h("b", {}, p.name), ":"), h("ul", {}, ...Object.values(man).map(f => h("li", {}, f.file + " (" + (f.bytes / 1e6).toFixed(1) + " MB)"))), h("p", { class: "dim" }, "Your .blend, EXR files and the CG beauty are not uploaded. Check your studio's NDA and the provider's terms before continuing.")),
+        [{ label: "Cancel" }, { label: "Send and generate", cls: "pri", fn: async () => { if (!cfg.by.value.trim()) { toast("enter your name to record the consent", true); return false; } await send(true); } }]);
+    });
+    const left = h("div", { class: "card" }, h("h2", {}, "Generate variants"), h("label", {}, "AI provider"), cfg.prov, h("label", {}, "Prompt (empty = the default in Settings)"), cfg.prompt, h("label", {}, "Seeds (one look per seed)"), cfg.seeds,
+      h("label", {}, "Guide strength (one look per value × seed, up to 12)"), cfg.str, h("label", {}, "Reference still"), cfg.ref, h("label", {}, "Your name (recorded for approvals and cloud consent)"), cfg.by,
+      h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "pri", disabled: !ready, onclick: generate }, "Generate"), h("a", { href: "#/connectors" }, "Manage providers")),
+      jobs.length ? h("div", { style: "margin-top:14px" }, h("h2", {}, "Recent jobs"), ...jobs.map(j => h("div", { class: "row" }, badge(j.status), h("span", { class: "dim" }, j.title)))) : null);
+    const vids = vars.map(x => { const el = persistent("vv:" + x.id + x.movie_sha256.slice(0, 8), () => h("video", { controls: true, muted: true, playsinline: true, preload: "auto" })); const u = mediaUrl(shot, x.movie, x.movie_sha256); if (el.dataset.u !== u) { el.dataset.u = u; el.src = u; } return [x, el]; });
+    const sync = () => { const t = vids[0] && vids[0][1].currentTime; vids.forEach(([, e]) => { e.currentTime = t; e.play(); }); };
+    const by = () => cfg.by.value.trim();
+    const grid = vars.length ? h("div", {}, h("div", { class: "row", style: "margin-bottom:10px" }, h("button", { onclick: sync }, "Play all in sync"), h("button", { onclick: () => vids.forEach(([, e]) => e.pause()) }, "Pause all")),
+      h("div", { class: "grid g2" }, ...vids.map(([x, el]) => { const chosen = g.look.state === "approved" && g.look.id === x.id; return h("div", { class: "card" }, h("div", { class: "row sp" }, h("b", {}, x.id), chosen ? badge("approved", "chosen") : (!x.current ? badge("stale_preview", "stale") : null)), el,
+        h("div", { class: "cap" }, `${x.provider} · seed ${x.settings.seed} · strength ${x.settings.control_strength ?? "-"} · ${x.size.join("×")}`), h("div", { class: "cap" }, x.settings.prompt || ""),
+        x.crop ? h("div", {}, h("div", { class: "cap" }, "Pixel crop: CG left, look right, native pixels at 2×"), h("video", { controls: true, muted: true, loop: true, playsinline: true, src: mediaUrl(shot, x.crop, x.movie_sha256), style: "width:100%" })) : null,
+        h("button", { class: "sm", disabled: !x.current, onclick: () => guard(async () => { await api("/api/run", { shot, version: V.version, action: "crop", look: x.id }); toast("crop queued; it appears here when done"); }) }, x.crop ? "Redo crop (centre)" : "Pixel crop (centre)"),
+        h("button", { class: "ok sm", disabled: g.scene.state !== "approved" || !x.current || chosen || g.open_notes > 0, onclick: () => { if (!by()) return toast("enter your name (left panel) first", true); modal("Approve " + x.id + "?", h("p", {}, "This look becomes the approved look for " + shot + " " + V.version + ". Final rendering is released if the scene gate is approved too."), [{ label: "Cancel" }, { label: "Approve this look", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: V.version, gate: "look", by: by(), look_id: x.id }); toast("look approved"); SIG = ""; render(true); } }]); } }, chosen ? "Approved" : "Approve this look")); }))) : h("div", { class: "empty" }, "No variants yet. Generate some on the left.");
+    v.append(h("div", { class: "layout", style: "grid-template-columns:340px minmax(0,1fr)" }, left, grid));
+  }
+};
+
+/* ------------------------------------------------------------------ connectors */
+function planDialog(action, extra = {}) {
+  guard(async () => {
+    const r = await api("/api/connector/plan", { action, ...extra }); const p = r.plan;
+    const body = h("div", {}, p.note ? h("p", {}, p.note) : null, p.size ? h("p", {}, h("b", {}, "Download: "), p.size) : null,
+      p.items ? h("div", {}, h("p", {}, h("b", {}, "Total: "), p.total_gb + " GB into ", h("span", { class: "mono" }, p.dest)), h("table", {}, h("tbody", {}, ...p.items.map(i => h("tr", {}, h("td", {}, i.name), h("td", { class: "dim" }, i.folder), h("td", {}, (i.bytes / 1e9).toFixed(2) + " GB" + (i.exact ? "" : " (approx.)"))))))) : null,
+      p.cmd ? h("div", {}, h("label", {}, "This will run"), h("div", { class: "log mono", style: "max-height:100px" }, p.cmd.join(" "))) : null);
+    modal("Confirm: " + action, body, [{ label: "Cancel" }, { label: p.ok === false && !p.cmd ? "OK" : "Run", cls: "pri", fn: async () => { if (p.ok === false && !p.cmd) return; const r2 = await api("/api/connector/run", { action, ...extra }); toast("Started: see Queue"); setTimeout(() => go("#/queue"), 600); } }]);
+  });
+}
+VIEWS.connectors = {
+  async load() { const [c, P] = await Promise.all([api("/api/connectors"), api("/api/providers")]); return { c, P }; },
+  draw(v, { c, P }) {
+    const dot = ok => h("span", { class: "dot " + (ok ? "ok" : "warn") });
+    const head = (x, t) => h("div", { class: "row sp" }, h("h3", {}, dot(x.ok ?? x.found), t || x.name), badge(x.ok ?? x.found ? "ready" : "blocked", (x.ok ?? x.found) ? "ready" : "needs setup"));
+    const recheck = h("button", { onclick: () => guard(async () => { await api("/api/connectors?refresh=1"); SIG = ""; render(true); toast("checked"); }) }, "Re-check all");
+    v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, "Connectors"), h("p", { class: "sub" }, "Detect, test and set up the software and AI services this studio uses. Nothing is installed or downloaded without showing you the command and size first.")), recheck));
+
+    v.append(h("h2", {}, "Core software"), h("div", { class: "grid g2" },
+      h("div", { class: "card" }, head(c.python_env), h("p", { class: "dim" }, c.python_env.advice), h("div", { class: "row" }, ...Object.entries(c.python_env.details || {}).map(([k, ok]) => badge(ok ? "ready" : "blocked", k))),
+        h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "pri sm", onclick: () => planDialog("python_env.create") }, "Create environment…"), c.python_env.found ? h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/connector/run", { action: "python_env.apply" }); toast("linked"); }) }, "Use it") : null)),
+      h("div", { class: "card" }, head(c.blender), h("p", { class: "dim" }, c.blender.advice, c.blender.version ? " · " + c.blender.version : ""),
+        ...(c.blender.candidates || []).map(b => h("div", { class: "row sp" }, h("span", { class: "mono" }, b.path + "  (" + b.version + ")"), h("button", { class: "sm", disabled: !b.ok, onclick: () => guard(async () => { await api("/api/connector/run", { action: "blender.link", path: b.path }); toast("linked"); SIG = ""; render(true); }) }, b.ok ? "Use this" : "needs 4.5"))),
+        h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/connector/run", { action: "blender.use_bpy" }); toast("using the bpy module"); SIG = ""; render(true); }) }, "Use the bpy module instead"), h("a", { href: "https://www.blender.org/download/", target: "_blank" }, "Download Blender"))),
+      h("div", { class: "card" }, head(c.ffmpeg), h("p", { class: "dim" }, c.ffmpeg.advice, c.ffmpeg.path ? " · " + c.ffmpeg.path : ""), h("button", { class: "sm", disabled: c.ffmpeg.found, onclick: () => planDialog("ffmpeg.install") }, "Install with winget…")),
+      h("div", { class: "card" }, head(c.comfyui), h("p", { class: "dim" }, c.comfyui.advice), c.comfyui.gpu ? h("p", {}, c.comfyui.gpu.name + " · " + c.comfyui.gpu.vram_gb + " GB VRAM · ComfyUI " + (c.comfyui.version || "")) : null,
+        h("div", { class: "row" }, h("input", { type: "text", value: c.comfyui.url, id: "cf-url", style: "flex:1" }), h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/settings", { section: "comfy", key: "url", value: $("#cf-url").value }); toast("saved"); SIG = ""; render(true); }) }, "Save URL")),
+        h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "sm", onclick: () => planDialog("comfyui.install") }, "Install ComfyUI…"), h("button", { class: "sm", disabled: !(c.comfyui.installs || []).length || c.comfyui.server, onclick: () => planDialog("comfyui.start") }, "Start"), h("button", { class: "sm pri", onclick: () => planDialog("comfyui.models", { models_root: c.comfyui.models_root }) }, "Download missing models…")),
+        h("table", { style: "margin-top:10px" }, h("tbody", {}, ...c.comfyui.models.map(m => h("tr", {}, h("td", {}, dot(m.present), m.name), h("td", { class: "dim" }, m.role), h("td", { class: "dim" }, m.approx_gb + " GB"))))))));
+
+    v.append(h("h2", { style: "margin-top:22px" }, "Maya, Houdini, Unreal, After Effects, Nuke"), h("p", { class: "dim" }, "Maya, Houdini and Unreal scenes come in as FBX, Alembic or USD files (New shot → Import); no live link or installed copy is needed. After Effects and Nuke receive hand-off scripts."),
+      h("div", { class: "grid g3" }, ...c.apps.map(a => { const key = { maya: "maya_exe", houdini: "houdini_exe", unreal: "unreal_exe", aftereffects: "ae_exe", nuke: "nuke_exe", corridorkey: "corridorkey_dir" }[a.id]; const inp = h("input", { type: "text", class: "full", placeholder: a.kind === "folder" ? "folder containing corridorkey_cli.py (optional)" : "path to the program (optional)", value: a.path || "" });
+        return h("div", { class: "card" }, h("div", { class: "row sp" }, h("h3", {}, dot(a.found), a.name), badge(a.found ? "ready" : "queued", a.found ? "found" : "not found")), h("p", { class: "dim" }, a.role + (a.formats ? " · " + a.formats.join(" ") : "")), a.licence ? h("p", { class: "warnbox" }, a.licence) : null, inp,
+          h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/connector/run", { action: "app.link", key, path: inp.value.trim() }); toast("saved"); SIG = ""; render(true); }) }, "Save path"),
+            a.id === "aftereffects" ? h("div", { style: "width:100%" }, h("label", {}, "Keying/masking plugin: effect match name (the ‘CK2.0’ plugin goes here)"), h("input", { type: "text", class: "full", id: "ae-key", placeholder: "e.g. ADBE Keylight 906 or your plugin's match name", onchange: e => guard(() => api("/api/settings", { section: "apps", key: "ae_key_effect", value: e.target.value }).then(() => toast("saved"))) })) : null)); })));
+
+    v.append(h("h2", { style: "margin-top:22px" }, "AI providers"), h("p", { class: "dim" }, "Where the look step runs. Local providers keep footage on this machine; cloud providers receive only the guide videos, after you confirm."),
+      h("div", { class: "grid g3" }, ...P.map(p => h("div", { class: "card" }, h("div", { class: "row sp" }, h("h3", {}, p.name), badge(p.local ? "ready" : "blocked", p.local ? "local" : "cloud")), h("p", { class: "dim" }, p.builtin ? "Built in. Needs ComfyUI and the models above." : p.type === "comfy_custom" ? "Your own ComfyUI workflow, mapped to the guide videos." : "Generic submit → poll → download service. API key: " + (p.has_key ? "stored" : "missing")),
+        p.builtin ? null : h("button", { class: "sm bad", onclick: () => modal("Delete " + p.name + "?", h("p", {}, "The provider and its stored key are removed."), [{ label: "Cancel" }, { label: "Delete", cls: "bad", fn: async () => { await api("/api/provider/delete", { id: p.id }); SIG = ""; render(true); } }]) }, "Delete"))),
+        h("div", { class: "card" }, h("h3", {}, "Add a provider"), h("div", { class: "row" }, h("button", { class: "sm", onclick: addComfyProvider }, "Local ComfyUI workflow…"), h("button", { class: "sm", onclick: addCloudProvider }, "Cloud API…")))));
+  }
+};
+function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30); }
+function addComfyProvider() {
+  const file = h("input", { type: "file", accept: ".json" }), name = h("input", { type: "text", class: "full", placeholder: "My VACE variant" }), map = h("div", {});
+  let graph = null;
+  file.onchange = () => guard(async () => {
+    graph = JSON.parse(await file.files[0].text());
+    if (!graph || Array.isArray(graph.nodes)) throw new Error("this is a UI workflow; in ComfyUI use 'Save (API format)' (enable Dev mode options) and choose that file");
+    const { nodes } = await api("/api/provider/inspect-workflow", { workflow: graph }); map.innerHTML = "";
+    const opts = (roles) => nodes.filter(n => roles.includes(n.role)).flatMap(n => Object.keys(n.inputs).map(k => ({ v: n.node + "|" + k, l: `#${n.node} ${n.class} · ${k}` })));
+    const sel = (key, label, roles, req) => { const s = h("select", { class: "full", "data-k": key }, h("option", { value: "" }, req ? "(choose)" : "(not used)"), ...opts(roles).map(o => h("option", { value: o.v }, o.l))); map.append(h("label", {}, label), s); };
+    sel("guide_video", "Depth guide video goes to…", ["video"], true); sel("mask_video", "Mask video goes to…", ["video"]); sel("reference_image", "Reference image goes to…", ["image"]);
+    sel("prompt", "Prompt text goes to…", ["text"]); sel("seed", "Seed goes to…", ["sampler", "seed"]); sel("steps", "Steps go to…", ["sampler"]);
+  });
+  modal("Add a local ComfyUI workflow", h("div", {}, h("p", { class: "dim" }, "Export your workflow from ComfyUI with Save (API format), then choose it here and say which inputs receive what."), h("label", {}, "Name"), name, h("label", {}, "Workflow file (API format .json)"), file, map),
+    [{ label: "Cancel" }, { label: "Save", cls: "pri", fn: async () => { if (!graph) throw new Error("choose a workflow file"); const m = {}; map.querySelectorAll("select").forEach(s => { if (s.value) { const [node, input] = s.value.split("|"); m[s.dataset.k] = { node, input }; } }); if (!m.guide_video) throw new Error("choose where the depth guide goes");
+      await api("/api/provider/save", { id: slug(name.value) || "custom", definition: { type: "comfy_custom", name: name.value || "Custom ComfyUI workflow", workflow: graph, map: m } }); toast("provider saved"); SIG = ""; render(true); } }]);
+}
+const CLOUD_TEMPLATE = { type: "cloud_http", name: "My cloud video API", base_url: "https://api.example.com",
+  auth: { header: "Authorization", scheme: "Bearer" },
+  submit: { method: "POST", path: "/v1/jobs", body: "multipart", files: { video: "guide_depth.mp4", mask: "guide_mask.mp4" }, fields: { prompt: "{prompt}", seed: "{seed}" } },
+  job_id_path: "id", poll: { path: "/v1/jobs/{id}", interval: 5, status_path: "status", done: ["succeeded"], failed: ["failed"], timeout: 3600 }, result_path: "output.url" };
+function addCloudProvider() {
+  const id = h("input", { type: "text", class: "full", placeholder: "my_cloud" }), key = h("input", { type: "password", class: "full", placeholder: "API key (stored for this Windows user only)" }), t = h("textarea", { rows: 16, class: "mono" }, JSON.stringify(CLOUD_TEMPLATE, null, 2));
+  modal("Add a cloud API", h("div", {}, h("p", { class: "dim" }, "Describe the service's endpoints once. No vendor-specific code is included: fill in the paths and JSON fields from the provider's API documentation."), h("label", {}, "Short id"), id, h("label", {}, "API key"), key, h("label", {}, "Definition (JSON)"), t),
+    [{ label: "Cancel" }, { label: "Save", cls: "pri", fn: async () => { await api("/api/provider/save", { id: id.value.trim(), definition: JSON.parse(t.value), key: key.value || undefined }); toast("provider saved"); SIG = ""; render(true); } }]);
+}
+
+/* ------------------------------------------------------------------ hand-off */
+VIEWS.handoff = {
+  async load(shot) { const o = await api("/api/overview"); const sel = shot || (o.shots[0] && o.shots[0].shot); const S = sel ? await api("/api/shots/" + encodeURIComponent(sel)) : null; return { o, S, sel }; },
+  draw(v, { o, S, sel }) {
+    v.append(h("h1", {}, "Hand-off"), h("p", { class: "sub" }, "Send the AI look and CG passes to After Effects for keying and masking, and to Nuke for final compositing and shot blending. Files are referenced where they are, not copied."));
+    if (!S) { v.append(h("div", { class: "empty" }, "Create a shot first.")); return; }
+    const V = S.versions[S.versions.length - 1], looks = V.gates.look.variants || [];
+    const shotSel = h("select", { onchange: e => go("#/handoff/" + e.target.value) }, ...o.shots.map(s => h("option", { value: s.shot, selected: s.shot === sel }, s.shot)));
+    const lookSel = persistent("hlook:" + sel, () => h("select", {})); lookSel.innerHTML = ""; lookSel.append(h("option", { value: "" }, "(CG only)"), ...looks.map(l => h("option", { value: l.id, selected: V.gates.look.id === l.id }, l.id)));
+    const size = persistent("hsize", () => h("input", { type: "text", value: "3840x2160" })), out = persistent("hout:" + sel, () => h("div", {}));
+    const show = (r, kind) => { out.innerHTML = ""; out.append(h("div", { class: "card", style: "margin-top:14px" }, h("h3", {}, kind + " package written"), h("p", { class: "mono" }, r.script), ...(r.warnings || []).map(w => h("p", { class: "warn" }, "Warning: " + w)), ...["run", "build", "render", "ck_run"].filter(k => r[k]).map(k => h("div", {}, h("label", {}, k === "run" ? "Run in After Effects" : k === "build" ? "Build the comp (Nuke)" : k === "ck_run" ? "Then run CorridorKey (terminal)" : "Render (Nuke)"), h("div", { class: "log mono", style: "max-height:70px" }, r[k]))), h("p", { class: "dim" }, "Not tested against the real application by the author. Run it on a copy first."))); };
+    const keyEff = h("input", { type: "text", class: "full", placeholder: "keying plugin effect match name (optional)" });
+    const blend = persistent("hblend", () => h("input", { type: "text", class: "full", placeholder: "other shots to blend after this one, e.g. SH020, SH030" })), ov = persistent("hov", () => h("input", { type: "number", value: 8, style: "width:70px" }));
+    v.append(h("div", { class: "row" }, h("span", {}, "Shot"), shotSel, h("span", {}, "Look"), lookSel, h("span", {}, "Size"), size));
+    const plate = persistent("hplate:" + sel, () => h("input", { type: "text", class: "full", placeholder: "live-action plate: movie, folder of frames, or one frame (green / blue screen)" }));
+    const hint = persistent("hhint:" + sel, () => h("input", { type: "text", class: "full", placeholder: "alpha hint / roto matte (optional): movie or frames" }));
+    const plKey = persistent("hplkey", () => h("input", { type: "text", class: "full", placeholder: "keyer effect match name, e.g. the CorridorKey one (see tools/ae_print_matchnames.jsx)" }));
+    const fgPath = persistent("hfg:" + sel, () => h("input", { type: "text", class: "full", placeholder: "keyed foreground (RGB + alpha): folder or a frame" }));
+    const fgCs = persistent("hfgcs", () => h("input", { type: "text", class: "full", placeholder: "foreground colour space in Nuke (optional), e.g. sRGB" }));
+    const fgPm = persistent("hfgpm", () => h("input", { type: "checkbox", checked: true }));
+    v.append(h("div", { class: "card", style: "margin-top:14px" }, h("h3", {}, "Live-action plate · key in After Effects, replace the background in Nuke"),
+      h("p", { class: "dim" }, "For shots with a green or blue screen: step 1 builds an After Effects comp that applies your keyer (e.g. CorridorKey 2.0) and queues the keyed foreground; step 2 (the Nuke card) merges that foreground over the Blender render. The Blender camera must already match the plate's camera: this app does not track cameras."),
+      plate, hint, plKey, h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "pri", onclick: () => guard(async () => show(await api("/api/handoff", { shot: sel, target: "ae_plate", plate: plate.value, alpha_hint: hint.value || undefined, key_effect: plKey.value || undefined }), "After Effects plate")) }, "Create plate script"), h("button", { onclick: () => guard(async () => show(await api("/api/handoff", { shot: sel, target: "ck_prepare", plate: plate.value, alpha_hint: hint.value || undefined }), "CorridorKey (free CLI) folder")) }, "Prepare CorridorKey folder (free CLI, no After Effects)"))));
+    const agName = persistent("hagname", () => h("input", { type: "text", class: "full", placeholder: "name for this matte job (optional)" }));
+    const rotoMatte = persistent("hroto:" + sel, () => h("input", { type: "text", class: "full", placeholder: "matte folder from Join (grey frames): plate above + this = rotoed element on top" }));
+    const rotoEr = persistent("hroer", () => h("input", { type: "number", value: 0, min: 0, step: 0.5, style: "width:80px" }));
+    const rotoBl = persistent("hrobl", () => h("input", { type: "number", value: 0, min: 0, step: 0.5, style: "width:80px" }));
+    const transp = persistent("htransp", () => h("input", { type: "checkbox", onchange: e => guard(() => api("/api/settings", { section: "defaults", key: "film_transparent", value: e.target.checked }).then(() => toast("saved: re-render the EXRs for it to apply"))) }));
+    v.append(h("div", { class: "card", style: "margin-top:14px" }, h("h3", {}, "No green screen: rotoed elements from ordinary footage (LTX Alpha Gen)"),
+      h("p", { class: "dim" }, "Alpha Gen (beta) makes a matte of the footage's main subject by itself; you cannot choose which element. Order in the comp: plate, then your 3D mid-ground, then the matted part of the plate on top. The model itself runs outside this app (large GPU or a hosted service): this app cuts the clips to its limits and rebuilds the matte from the results. Use the plate field above."),
+      agName, h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { onclick: () => guard(async () => show(await api("/api/handoff", { shot: sel, target: "ag_prepare", plate: plate.value, name: agName.value || undefined }), "Alpha Gen clips")) }, "1 · Prepare clips"),
+        h("button", { onclick: () => guard(async () => show(await api("/api/handoff", { shot: sel, target: "ag_join", name: agName.value || undefined }), "Matte rebuilt")) }, "2 · Join results into a matte")),
+      h("label", { class: "row", style: "margin-top:10px" }, transp, h("span", {}, "render the 3D with a transparent background (needed for a mid-ground; re-render the EXRs after ticking)")),
+      rotoMatte, h("div", { class: "row" }, h("span", {}, "matte erode px"), rotoEr, h("span", {}, "soften px"), rotoBl, h("span", { class: "dim" }, "used by the Nuke card")),
+      h("p", { class: "dim" }, "The matte folder can also go into 'Prepare CorridorKey folder' above as the alpha hint.")));
+    v.append(h("div", { class: "grid g2", style: "margin-top:14px" },
+      h("div", { class: "card" }, h("h3", {}, "After Effects · keying and masking"), h("p", { class: "dim" }, "Builds a comp: AI look on top, the guide mask as a luma matte, the CG beauty underneath. Applies your keying plugin if you enter its match name."), keyEff, h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "pri", onclick: () => guard(async () => show(await api("/api/handoff", { shot: sel, target: "ae", look_id: lookSel.value || undefined, size: size.value, key_effect: keyEff.value || undefined }), "After Effects")) }, "Create script"))),
+      h("div", { class: "card" }, h("h3", {}, "Nuke · compositing and shot blending"), h("p", { class: "dim" }, "Builds the comp graph with a cross-dissolve into following shots and a half-float EXR write. Add the keyed foreground below to merge it over the Blender render."), blend, fgPath, fgCs, h("label", { class: "row" }, fgPm, h("span", {}, "foreground is premultiplied (untick if the keyer wrote Straight)")), h("div", { class: "row", style: "margin-top:10px" }, h("span", {}, "overlap"), ov, h("span", { class: "dim" }, "frames"), h("button", { class: "pri", onclick: () => guard(async () => show(await api("/api/handoff", { shot: sel, target: "nuke", look_id: lookSel.value || undefined, size: size.value, overlap: Number(ov.value), roto: rotoMatte.value ? { plate: plate.value, matte: rotoMatte.value, colorspace: fgCs.value, erode: Number(rotoEr.value), blur: Number(rotoBl.value) } : undefined, fg: fgPath.value ? { path: fgPath.value, colorspace: fgCs.value, premultiplied: fgPm.checked } : undefined, blend_with: blend.value.split(/[,\s]+/).filter(Boolean).map(s => ({ shot: s })) }), "Nuke")) }, "Create script")))), out);
+    v.append(out);
+  }
+};

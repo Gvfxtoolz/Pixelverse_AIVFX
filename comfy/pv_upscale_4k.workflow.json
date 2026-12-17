@@ -1,0 +1,432 @@
+{
+ "id": "4fe55711-61c2-4c59-8558-1833eb10064d",
+ "revision": 0,
+ "last_node_id": 7,
+ "last_link_id": 5,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "LoadVideo",
+   "pos": [
+    0,
+    40
+   ],
+   "size": [
+    400,
+    100
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "LoadVideo"
+   },
+   "inputs": [
+    {
+     "localized_name": "file",
+     "name": "file",
+     "type": "COMBO",
+     "widget": {
+      "name": "file"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "VIDEO",
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "title": "AI frames",
+   "widgets_values": [
+    "look_final.mp4",
+    "image"
+   ],
+   "widgets_values_named": {
+    "file": "look_final.mp4",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 2,
+   "type": "GetVideoComponents",
+   "pos": [
+    440,
+    40
+   ],
+   "size": [
+    380,
+    90
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "GetVideoComponents"
+   },
+   "inputs": [
+    {
+     "localized_name": "video",
+     "name": "video",
+     "type": "VIDEO",
+     "link": 1
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      3
+     ]
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "type": "AUDIO",
+     "links": null
+    },
+    {
+     "localized_name": "fps",
+     "name": "fps",
+     "type": "FLOAT",
+     "links": null
+    },
+    {
+     "localized_name": "bit_depth",
+     "name": "bit_depth",
+     "type": "COMBO",
+     "links": null
+    },
+    {
+     "localized_name": "color_space",
+     "name": "color_space",
+     "type": "COMBO",
+     "links": null
+    }
+   ],
+   "title": "Frames"
+  },
+  {
+   "id": 3,
+   "type": "UpscaleModelLoader",
+   "pos": [
+    440,
+    190
+   ],
+   "size": [
+    380,
+    70
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "UpscaleModelLoader"
+   },
+   "inputs": [
+    {
+     "localized_name": "model_name",
+     "name": "model_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "model_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "UPSCALE_MODEL",
+     "name": "UPSCALE_MODEL",
+     "type": "UPSCALE_MODEL",
+     "links": [
+      2
+     ]
+    }
+   ],
+   "title": "Upscale model",
+   "widgets_values": [
+    "RealESRGAN_x4plus.pth"
+   ],
+   "widgets_values_named": {
+    "model_name": "RealESRGAN_x4plus.pth"
+   }
+  },
+  {
+   "id": 4,
+   "type": "ImageUpscaleWithModel",
+   "pos": [
+    880,
+    40
+   ],
+   "size": [
+    400,
+    70
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "ImageUpscaleWithModel"
+   },
+   "inputs": [
+    {
+     "localized_name": "upscale_model",
+     "name": "upscale_model",
+     "type": "UPSCALE_MODEL",
+     "link": 2
+    },
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Model upscale (tiled)"
+  },
+  {
+   "id": 5,
+   "type": "ImageScale",
+   "pos": [
+    1320,
+    40
+   ],
+   "size": [
+    400,
+    150
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "ImageScale"
+   },
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 4
+    },
+    {
+     "localized_name": "upscale_method",
+     "name": "upscale_method",
+     "type": "COMBO",
+     "widget": {
+      "name": "upscale_method"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "width",
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "height",
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "crop",
+     "name": "crop",
+     "type": "COMBO",
+     "widget": {
+      "name": "crop"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "Exact delivery size",
+   "widgets_values": [
+    "lanczos",
+    3840,
+    2160,
+    "disabled"
+   ],
+   "widgets_values_named": {
+    "upscale_method": "lanczos",
+    "width": 3840,
+    "height": 2160,
+    "crop": "disabled"
+   }
+  },
+  {
+   "id": 6,
+   "type": "SaveImage",
+   "pos": [
+    1760,
+    40
+   ],
+   "size": [
+    400,
+    300
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "properties": {},
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 5
+    },
+    {
+     "localized_name": "filename_prefix",
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": null
+    }
+   ],
+   "title": "Save 4K frames",
+   "widgets_values": [
+    "pv/SH010/v001/final4k_frames/f"
+   ],
+   "widgets_values_named": {
+    "filename_prefix": "pv/SH010/v001/final4k_frames/f"
+   }
+  },
+  {
+   "id": 7,
+   "type": "Note",
+   "pos": [
+    null,
+    null
+   ],
+   "size": [
+    null,
+    null
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "properties": {},
+   "inputs": [],
+   "outputs": [],
+   "widgets_values": [
+    "PixelVerse - 4K delivery upscale\n- Per-frame upscaler: it can shimmer on fine texture. Judge on the real shot; a video-aware upscaler is the upgrade path.\n- Final size comes from ImageScale (lanczos)."
+   ],
+   "widgets_values_named": {
+    "text": "PixelVerse - 4K delivery upscale\n- Per-frame upscaler: it can shimmer on fine texture. Judge on the real shot; a video-aware upscaler is the upgrade path.\n- Final size comes from ImageScale (lanczos)."
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "VIDEO"
+  ],
+  [
+   2,
+   3,
+   0,
+   4,
+   0,
+   "UPSCALE_MODEL"
+  ],
+  [
+   3,
+   2,
+   0,
+   4,
+   1,
+   "IMAGE"
+  ],
+  [
+   4,
+   4,
+   0,
+   5,
+   0,
+   "IMAGE"
+  ],
+  [
+   5,
+   5,
+   0,
+   6,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Upscale AI frames to delivery size (per-frame model: check shimmer on the real shot)",
+   "bounding": [
+    10,
+    10,
+    140,
+    80
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.9,
+   "offset": [
+    416,
+    110
+   ]
+  }
+ },
+ "version": 0.4
+}

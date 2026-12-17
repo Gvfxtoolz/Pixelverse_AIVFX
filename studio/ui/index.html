@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixelVerse Studio</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div id="shell">
+  <nav id="nav">
+    <div class="brand"><span class="logo">PV</span><div><b>PixelVerse</b><small>Studio</small></div></div>
+    <a href="#/dashboard" data-r="dashboard">Shots</a>
+    <a href="#/queue" data-r="queue">Queue <span id="qcount" class="pill"></span></a>
+    <a href="#/connectors" data-r="connectors">Connectors <span id="ccount" class="pill"></span></a>
+    <a href="#/handoff" data-r="handoff">Hand-off</a>
+    <a href="#/settings" data-r="settings">Settings</a>
+    <div class="grow"></div>
+    <button id="newwin" class="ghost" title="Open the current view in its own window">Open in new window</button>
+    <small id="ws" class="dim"></small>
+  </nav>
+  <main id="view"></main>
+</div>
+<div id="toasts"></div><div id="modal" hidden></div>
+<script src="/app.js"></script>
+</body></html>

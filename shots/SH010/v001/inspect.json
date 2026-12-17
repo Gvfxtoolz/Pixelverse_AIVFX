@@ -1,0 +1,331 @@
+{
+  "blender": "4.5.17 LTS",
+  "file": "/home/claude/PixelVerse/shots/SH010/scene/SH010_v001.blend",
+  "file_sha256": "5f20dc33cb3757d396bc5f80cf8ba59543c6c81dfb30e52b5262f65f9e860b67",
+  "problems": [],
+  "warnings": [],
+  "render": {
+    "engine": "CYCLES",
+    "resolution": [
+      960,
+      540,
+      100
+    ],
+    "fps": 24.0,
+    "frame_range": [
+      1,
+      48
+    ],
+    "samples": 48,
+    "denoise": false,
+    "motion_blur": false,
+    "film_transparent": false,
+    "view_transform": "AgX",
+    "display_device": "sRGB",
+    "working_space": "sRGB",
+    "units_scale": 1.0,
+    "output_format": "OPEN_EXR_MULTILAYER",
+    "output_depth": "32"
+  },
+  "camera": {
+    "name": "SH010_CAM",
+    "lens_mm": 35.0,
+    "sensor_mm": 36.0,
+    "sensor_fit": "HORIZONTAL",
+    "clip": [
+      0.1,
+      250.0
+    ],
+    "dof": false,
+    "animated": true,
+    "constraints": [
+      "TRACK_TO"
+    ],
+    "location_first": [
+      -3.5,
+      -6.0,
+      1.7
+    ],
+    "location_last": [
+      3.5,
+      -6.0,
+      1.7
+    ]
+  },
+  "objects": [
+    {
+      "name": "Ground",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 4,
+      "materials": [
+        "Mat_Ground"
+      ]
+    },
+    {
+      "name": "Facade",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 8,
+      "materials": [
+        "Mat_Brick"
+      ]
+    },
+    {
+      "name": "Window_Glass",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 8,
+      "materials": [
+        "Mat_Glass"
+      ]
+    },
+    {
+      "name": "Window_Frame_L",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 8,
+      "materials": [
+        "Mat_MetalFrame"
+      ]
+    },
+    {
+      "name": "Window_Frame_R",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 8,
+      "materials": [
+        "Mat_MetalFrame"
+      ]
+    },
+    {
+      "name": "Window_Frame_B",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 8,
+      "materials": [
+        "Mat_MetalFrame"
+      ]
+    },
+    {
+      "name": "Window_Frame_T",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 8,
+      "materials": [
+        "Mat_MetalFrame"
+      ]
+    },
+    {
+      "name": "Interior_Room",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 8,
+      "materials": [
+        "Mat_InteriorWall"
+      ]
+    },
+    {
+      "name": "Interior_Light",
+      "type": "MESH",
+      "lightgroup": "interior_glow",
+      "verts": 8,
+      "materials": [
+        "Mat_InteriorGlow"
+      ]
+    },
+    {
+      "name": "Sign_Neon",
+      "type": "MESH",
+      "lightgroup": "sign",
+      "verts": 8,
+      "materials": [
+        "Mat_SignNeon"
+      ]
+    },
+    {
+      "name": "Pillar",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 192,
+      "materials": [
+        "Mat_Concrete"
+      ]
+    },
+    {
+      "name": "Pillar_B",
+      "type": "MESH",
+      "lightgroup": null,
+      "verts": 192,
+      "materials": [
+        "Mat_Concrete_B"
+      ]
+    },
+    {
+      "name": "Billboard_Reflect",
+      "type": "MESH",
+      "lightgroup": "sign",
+      "verts": 8,
+      "materials": [
+        "Mat_Billboard"
+      ]
+    },
+    {
+      "name": "SUN",
+      "type": "LIGHT",
+      "lightgroup": "sun"
+    },
+    {
+      "name": "FILL",
+      "type": "LIGHT",
+      "lightgroup": "fill"
+    },
+    {
+      "name": "SH_CAM_TARGET",
+      "type": "EMPTY",
+      "lightgroup": null
+    },
+    {
+      "name": "SH010_CAM",
+      "type": "CAMERA",
+      "lightgroup": null
+    }
+  ],
+  "lights": [
+    {
+      "name": "SUN",
+      "kind": "SUN",
+      "energy": 1.6,
+      "color": [
+        1.0,
+        0.82,
+        0.62
+      ],
+      "lightgroup": "sun"
+    },
+    {
+      "name": "FILL",
+      "kind": "AREA",
+      "energy": 450.0,
+      "color": [
+        0.65,
+        0.78,
+        1.0
+      ],
+      "lightgroup": "fill"
+    }
+  ],
+  "emissive_meshes": [
+    {
+      "object": "Interior_Light",
+      "material": "Mat_InteriorGlow",
+      "lightgroup": "interior_glow"
+    },
+    {
+      "object": "Sign_Neon",
+      "material": "Mat_SignNeon",
+      "lightgroup": "sign"
+    },
+    {
+      "object": "Billboard_Reflect",
+      "material": "Mat_Billboard",
+      "lightgroup": "sign"
+    }
+  ],
+  "world": {
+    "name": "World_Sky",
+    "lightgroup": "world"
+  },
+  "view_layer": {
+    "name": "ViewLayer",
+    "lightgroups": [
+      "sun",
+      "fill",
+      "world",
+      "sign",
+      "interior_glow"
+    ],
+    "aovs": [
+      "BaseColor"
+    ],
+    "passes": {
+      "use_pass_ambient_occlusion": false,
+      "use_pass_combined": true,
+      "use_pass_cryptomatte_accurate": true,
+      "use_pass_cryptomatte_asset": true,
+      "use_pass_cryptomatte_material": true,
+      "use_pass_cryptomatte_object": true,
+      "use_pass_diffuse_color": true,
+      "use_pass_diffuse_direct": true,
+      "use_pass_diffuse_indirect": true,
+      "use_pass_emit": true,
+      "use_pass_environment": true,
+      "use_pass_glossy_color": true,
+      "use_pass_glossy_direct": true,
+      "use_pass_glossy_indirect": true,
+      "use_pass_grease_pencil": false,
+      "use_pass_material_index": false,
+      "use_pass_mist": false,
+      "use_pass_normal": true,
+      "use_pass_object_index": false,
+      "use_pass_position": true,
+      "use_pass_shadow": false,
+      "use_pass_subsurface_color": false,
+      "use_pass_subsurface_direct": false,
+      "use_pass_subsurface_indirect": false,
+      "use_pass_transmission_color": true,
+      "use_pass_transmission_direct": true,
+      "use_pass_transmission_indirect": true,
+      "use_pass_uv": false,
+      "use_pass_vector": true,
+      "use_pass_z": true
+    },
+    "volume_direct": false,
+    "volume_indirect": false,
+    "cryptomatte_depth": 6
+  },
+  "textures": [],
+  "linked_libraries": [],
+  "missing_dependencies": [],
+  "materials": [
+    "Mat_Billboard",
+    "Mat_Brick",
+    "Mat_Concrete",
+    "Mat_Concrete_B",
+    "Mat_Glass",
+    "Mat_Ground",
+    "Mat_InteriorGlow",
+    "Mat_InteriorWall",
+    "Mat_MetalFrame",
+    "Mat_SignNeon"
+  ],
+  "materials_without_principled": [
+    "Mat_Billboard",
+    "Mat_Glass",
+    "Mat_InteriorGlow",
+    "Mat_SignNeon"
+  ],
+  "basecolor_aov_materials": [
+    "Mat_Brick",
+    "Mat_Concrete",
+    "Mat_Concrete_B",
+    "Mat_Ground",
+    "Mat_InteriorWall",
+    "Mat_MetalFrame"
+  ],
+  "pv_properties": {
+    "pv_shot": "SH010",
+    "pv_version": "v001",
+    "pv_route": "B",
+    "pv_built_with": "PixelVerse build_test_scene.py (procedural, no external assets)",
+    "pv_basecolor_aov_materials": "Mat_Brick,Mat_Concrete,Mat_Concrete_B,Mat_Ground,Mat_InteriorWall,Mat_MetalFrame"
+  },
+  "fingerprints": {
+    "timing": "c2aade6e0a9251b1",
+    "lights": "138d3ace36228cfc",
+    "geometry": "2189b8a4cab2a88a",
+    "materials": "2dabdcdd912efc69",
+    "render": "2796f4914c98a5f5",
+    "camera": "e8d1e33aa0bfb763"
+  }
+}

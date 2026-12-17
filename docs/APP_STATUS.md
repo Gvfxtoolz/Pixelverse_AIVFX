@@ -1,0 +1,41 @@
+# PixelVerse Studio - what was run and what was not (2026-12-11)
+
+## Ran here (Linux sandbox, no GPU, no Windows)
+* `tests/test_studio.py`: 62 of 62 checks pass. Covers: server protection (token, Host header, settings whitelist); two shots and two blockout jobs at once; gate 1 and gate 2 logic (notes block approval, a changed or deleted preview reopens the gate, EXR preview refused before approval); look variants with per-variant approval; cloud consent, upload manifest (only guide videos), key sent as bearer and never echoed, three variants running side by side, against a **local mock** cloud service; After Effects script and Nuke script generation (Nuke script is valid Python).
+* DCC import round trip: the test scene exported as USD, Alembic and FBX and re-imported; camera position at frames 1/24/48, lens and fps identical; 13 meshes in each.
+* Browser run of all 7 views against the headless app, screenshots inspected.
+* A Linux PyInstaller bundle of the app: `--cli`, `--script`, the headless server and job dispatch work from the frozen build.
+* Environment helper (venv + pip) with system Python 3.13.
+
+## NOT run - needs a Windows machine or the real service
+* The Windows build (`build_windows.ps1`), the Inno Setup installer and the native pywebview window. No `.exe` has been produced.
+* `pip install bpy` on Windows, winget installs, Windows Credential Manager / DPAPI key storage.
+* One-click ComfyUI install (`install_comfyui.py`) - experimental.
+* Model downloads (the sandbox cannot reach Hugging Face); sizes in the app are exact only for the one file checked on GitHub, the others are approximate until the app can read them from the server.
+* The generated After Effects `.jsx` and Nuke script inside the real applications. The keying plug-in slot is a plain effect match-name field; no plug-in is bundled.
+* Any real cloud video vendor (only the generic submit/poll/download adapter and a mock).
+* A custom ComfyUI workflow mapped against a live ComfyUI.
+* **The AI look preview itself (Wan VACE) has never run**: no GPU or models were available. The workflow JSON passes node-name and wiring checks only.
+* The final 4K render remains a manual step after `final --confirm`.
+
+## Added 2026-12-12
+* Pixel crop on look variants, free CorridorKey CLI folder preparation, solved-camera report on import: covered by tests (62 of 62). **The CorridorKey commands in the generated .bat are copied from its README and have never been run; the app deliberately does not execute them.** No CorridorKey, After Effects or Nuke was available.
+* No camera tracking is built in.
+
+## Added 2026-12-16: LTX Alpha Gen route
+* Prepare (cut to the model's limits), Join (rebuild a plate-size matte with the plate's frame numbers) and the Nuke plate < 3D < element comp are tested with synthetic footage; the join was checked with a stand-in matte, not real model output.
+* **LTX Alpha Gen itself was never run.** Its limits and settings come from docs.ltx.io and the Hugging Face model card. The app does not run it and does not call any hosted service for it.
+* Transparent film is a global default (`defaults.film_transparent`), applied to EXR renders only.
+
+## Known limits
+* Maya / Houdini / Unreal are file hand-offs (FBX / Alembic / USD), not live links. Materials do not survive these formats beyond simple ones.
+* The 480x270 sample EXR fails the normals-length check (19 other checks pass); the 960x540 samples pass. Thresholds were not tuned and the cause is unconfirmed.
+* The installer is unsigned: expect a SmartScreen warning.
+
+## Building the Windows installer
+No Windows machine was available, so no `.exe` exists yet. Two ways to get it:
+1. On any Windows 10/11 PC with Python 3.11 (and Inno Setup 6 for Setup.exe): `powershell -ExecutionPolicy Bypass -File build_windows.ps1`.
+2. Without a Windows PC: push this folder to a private GitHub repo and run the "Build Windows installer" workflow (`.github/workflows/build-windows.yml`); download the result from the run page. The workflow file has not been run.
+
+## Note on tests
+`tests/test_studio.py` needs `bpy`, numpy and OpenEXR in the Python that runs it; the sample EXRs are not in this zip, so the hand-off tests use empty placeholder files (the hand-off only reads file names). Latest run: 62 of 62.

@@ -1,0 +1,1619 @@
+{
+ "id": "237248e7-bdce-4b17-8d38-9f63a0ef96a0",
+ "revision": 0,
+ "last_node_id": 28,
+ "last_link_id": 24,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "UNETLoader",
+   "pos": [
+    0,
+    40
+   ],
+   "size": [
+    380,
+    90
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "UNETLoader"
+   },
+   "inputs": [
+    {
+     "localized_name": "unet_name",
+     "name": "unet_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "unet_name"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "weight_dtype",
+     "name": "weight_dtype",
+     "type": "COMBO",
+     "widget": {
+      "name": "weight_dtype"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MODEL",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "title": "Wan2.1 VACE 14B",
+   "widgets_values": [
+    "wan2.1_vace_14B_fp16.safetensors",
+    "fp8_e4m3fn"
+   ],
+   "widgets_values_named": {
+    "unet_name": "wan2.1_vace_14B_fp16.safetensors",
+    "weight_dtype": "fp8_e4m3fn"
+   }
+  },
+  {
+   "id": 2,
+   "type": "CLIPLoader",
+   "pos": [
+    0,
+    200
+   ],
+   "size": [
+    380,
+    110
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "CLIPLoader"
+   },
+   "inputs": [
+    {
+     "localized_name": "clip_name",
+     "name": "clip_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "clip_name"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "type",
+     "name": "type",
+     "type": "COMBO",
+     "widget": {
+      "name": "type"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "device",
+     "name": "device",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "device"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CLIP",
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      2,
+      3
+     ]
+    }
+   ],
+   "title": "UMT5-XXL text encoder",
+   "widgets_values": [
+    "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "wan",
+    "default"
+   ],
+   "widgets_values_named": {
+    "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "type": "wan",
+    "device": "default"
+   }
+  },
+  {
+   "id": 3,
+   "type": "VAELoader",
+   "pos": [
+    0,
+    360
+   ],
+   "size": [
+    380,
+    70
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "VAELoader"
+   },
+   "inputs": [
+    {
+     "localized_name": "vae_name",
+     "name": "vae_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "vae_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "VAE",
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      9,
+      20
+     ]
+    }
+   ],
+   "title": "Wan 2.1 VAE",
+   "widgets_values": [
+    "wan_2.1_vae.safetensors"
+   ],
+   "widgets_values_named": {
+    "vae_name": "wan_2.1_vae.safetensors"
+   }
+  },
+  {
+   "id": 4,
+   "type": "ModelSamplingSD3",
+   "pos": [
+    440,
+    40
+   ],
+   "size": [
+    380,
+    70
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "ModelSamplingSD3"
+   },
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 1
+    },
+    {
+     "localized_name": "shift",
+     "name": "shift",
+     "type": "FLOAT",
+     "widget": {
+      "name": "shift"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MODEL",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "title": "Sampling shift",
+   "widgets_values": [
+    8
+   ],
+   "widgets_values_named": {
+    "shift": 8
+   }
+  },
+  {
+   "id": 5,
+   "type": "CLIPTextEncode",
+   "pos": [
+    440,
+    170
+   ],
+   "size": [
+    420,
+    230
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "inputs": [
+    {
+     "localized_name": "text",
+     "name": "text",
+     "type": "STRING",
+     "widget": {
+      "name": "text"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "clip",
+     "name": "clip",
+     "type": "CLIP",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CONDITIONING",
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "Look prompt (positive)",
+   "widgets_values": [
+    "cinematic photograph"
+   ],
+   "widgets_values_named": {
+    "text": "cinematic photograph"
+   }
+  },
+  {
+   "id": 6,
+   "type": "CLIPTextEncode",
+   "pos": [
+    440,
+    430
+   ],
+   "size": [
+    420,
+    200
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "inputs": [
+    {
+     "localized_name": "text",
+     "name": "text",
+     "type": "STRING",
+     "widget": {
+      "name": "text"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "clip",
+     "name": "clip",
+     "type": "CLIP",
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CONDITIONING",
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "Negative prompt",
+   "widgets_values": [
+    "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+   ],
+   "widgets_values_named": {
+    "text": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+   }
+  },
+  {
+   "id": 10,
+   "type": "LoadVideo",
+   "pos": [
+    900,
+    40
+   ],
+   "size": [
+    400,
+    100
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "LoadVideo"
+   },
+   "inputs": [
+    {
+     "localized_name": "file",
+     "name": "file",
+     "type": "COMBO",
+     "widget": {
+      "name": "file"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "VIDEO",
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Guide video (fixed-range depth)",
+   "widgets_values": [
+    "guide_depth.mp4",
+    "image"
+   ],
+   "widgets_values_named": {
+    "file": "guide_depth.mp4",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 11,
+   "type": "GetVideoComponents",
+   "pos": [
+    900,
+    190
+   ],
+   "size": [
+    400,
+    90
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "GetVideoComponents"
+   },
+   "inputs": [
+    {
+     "localized_name": "video",
+     "name": "video",
+     "type": "VIDEO",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      10
+     ]
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "type": "AUDIO",
+     "links": null
+    },
+    {
+     "localized_name": "fps",
+     "name": "fps",
+     "type": "FLOAT",
+     "links": null
+    },
+    {
+     "localized_name": "bit_depth",
+     "name": "bit_depth",
+     "type": "COMBO",
+     "links": null
+    },
+    {
+     "localized_name": "color_space",
+     "name": "color_space",
+     "type": "COMBO",
+     "links": null
+    }
+   ],
+   "title": "Guide frames"
+  },
+  {
+   "id": 12,
+   "type": "LoadVideo",
+   "pos": [
+    900,
+    300
+   ],
+   "size": [
+    400,
+    100
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "LoadVideo"
+   },
+   "inputs": [
+    {
+     "localized_name": "file",
+     "name": "file",
+     "type": "COMBO",
+     "widget": {
+      "name": "file"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "VIDEO",
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "Mask video (white = generate)",
+   "widgets_values": [
+    "guide_mask.mp4",
+    "image"
+   ],
+   "widgets_values_named": {
+    "file": "guide_mask.mp4",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 13,
+   "type": "GetVideoComponents",
+   "pos": [
+    900,
+    450
+   ],
+   "size": [
+    400,
+    90
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "GetVideoComponents"
+   },
+   "inputs": [
+    {
+     "localized_name": "video",
+     "name": "video",
+     "type": "VIDEO",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      6
+     ]
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "type": "AUDIO",
+     "links": null
+    },
+    {
+     "localized_name": "fps",
+     "name": "fps",
+     "type": "FLOAT",
+     "links": null
+    },
+    {
+     "localized_name": "bit_depth",
+     "name": "bit_depth",
+     "type": "COMBO",
+     "links": null
+    },
+    {
+     "localized_name": "color_space",
+     "name": "color_space",
+     "type": "COMBO",
+     "links": null
+    }
+   ],
+   "title": "Mask frames"
+  },
+  {
+   "id": 14,
+   "type": "ImageToMask",
+   "pos": [
+    900,
+    560
+   ],
+   "size": [
+    400,
+    70
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "ImageToMask"
+   },
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 6
+    },
+    {
+     "localized_name": "channel",
+     "name": "channel",
+     "type": "COMBO",
+     "widget": {
+      "name": "channel"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MASK",
+     "name": "MASK",
+     "type": "MASK",
+     "links": [
+      11
+     ]
+    }
+   ],
+   "title": "Mask from red channel",
+   "widgets_values": [
+    "red"
+   ],
+   "widgets_values_named": {
+    "channel": "red"
+   }
+  },
+  {
+   "id": 15,
+   "type": "LoadImage",
+   "pos": [
+    900,
+    680
+   ],
+   "size": [
+    400,
+    330
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "COMBO",
+     "widget": {
+      "name": "image"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      12
+     ]
+    },
+    {
+     "localized_name": "MASK",
+     "name": "MASK",
+     "type": "MASK",
+     "links": null
+    }
+   ],
+   "title": "Approved look reference",
+   "widgets_values": [
+    "example.png",
+    "image"
+   ],
+   "widgets_values_named": {
+    "image": "example.png",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 20,
+   "type": "WanVaceToVideo",
+   "pos": [
+    1360,
+    40
+   ],
+   "size": [
+    400,
+    330
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "WanVaceToVideo"
+   },
+   "inputs": [
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 7
+    },
+    {
+     "localized_name": "negative",
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 8
+    },
+    {
+     "localized_name": "vae",
+     "name": "vae",
+     "type": "VAE",
+     "link": 9
+    },
+    {
+     "localized_name": "width",
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "height",
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "length",
+     "name": "length",
+     "type": "INT",
+     "widget": {
+      "name": "length"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "batch_size",
+     "name": "batch_size",
+     "type": "INT",
+     "widget": {
+      "name": "batch_size"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "strength",
+     "name": "strength",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "control_video",
+     "name": "control_video",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 10
+    },
+    {
+     "localized_name": "control_masks",
+     "name": "control_masks",
+     "shape": 7,
+     "type": "MASK",
+     "link": 11
+    },
+    {
+     "localized_name": "reference_image",
+     "name": "reference_image",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 12
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      14
+     ]
+    },
+    {
+     "localized_name": "negative",
+     "name": "negative",
+     "type": "CONDITIONING",
+     "links": [
+      15
+     ]
+    },
+    {
+     "localized_name": "latent",
+     "name": "latent",
+     "type": "LATENT",
+     "links": [
+      16
+     ]
+    },
+    {
+     "localized_name": "trim_latent",
+     "name": "trim_latent",
+     "type": "INT",
+     "links": [
+      18
+     ]
+    }
+   ],
+   "title": "VACE conditioning (guide + mask + reference)",
+   "widgets_values": [
+    848,
+    480,
+    49,
+    1,
+    1
+   ],
+   "widgets_values_named": {
+    "width": 848,
+    "height": 480,
+    "length": 49,
+    "batch_size": 1,
+    "strength": 1
+   }
+  },
+  {
+   "id": 21,
+   "type": "KSampler",
+   "pos": [
+    1800,
+    40
+   ],
+   "size": [
+    400,
+    290
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 13
+    },
+    {
+     "localized_name": "seed",
+     "name": "seed",
+     "type": "INT",
+     "widget": {
+      "name": "seed"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "steps",
+     "name": "steps",
+     "type": "INT",
+     "widget": {
+      "name": "steps"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "cfg",
+     "name": "cfg",
+     "type": "FLOAT",
+     "widget": {
+      "name": "cfg"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "sampler_name",
+     "name": "sampler_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "sampler_name"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "scheduler",
+     "name": "scheduler",
+     "type": "COMBO",
+     "widget": {
+      "name": "scheduler"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 14
+    },
+    {
+     "localized_name": "negative",
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 15
+    },
+    {
+     "localized_name": "latent_image",
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 16
+    },
+    {
+     "localized_name": "denoise",
+     "name": "denoise",
+     "type": "FLOAT",
+     "widget": {
+      "name": "denoise"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "LATENT",
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      17
+     ]
+    }
+   ],
+   "title": "Sampler (denoise 1.0: VACE generates from the guide)",
+   "widgets_values": [
+    424242,
+    "randomize",
+    20,
+    6,
+    "uni_pc",
+    "simple",
+    1
+   ],
+   "widgets_values_named": {
+    "seed": 424242,
+    "control_after_generate": "randomize",
+    "steps": 20,
+    "cfg": 6,
+    "sampler_name": "uni_pc",
+    "scheduler": "simple",
+    "denoise": 1
+   }
+  },
+  {
+   "id": 22,
+   "type": "TrimVideoLatent",
+   "pos": [
+    2240,
+    40
+   ],
+   "size": [
+    400,
+    90
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "TrimVideoLatent"
+   },
+   "inputs": [
+    {
+     "localized_name": "samples",
+     "name": "samples",
+     "type": "LATENT",
+     "link": 17
+    },
+    {
+     "localized_name": "trim_amount",
+     "name": "trim_amount",
+     "type": "INT",
+     "widget": {
+      "name": "trim_amount"
+     },
+     "link": 18
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "LATENT",
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      19
+     ]
+    }
+   ],
+   "title": "Trim reference latent",
+   "widgets_values": [
+    0
+   ],
+   "widgets_values_named": {
+    "trim_amount": 0
+   }
+  },
+  {
+   "id": 23,
+   "type": "VAEDecode",
+   "pos": [
+    2240,
+    170
+   ],
+   "size": [
+    400,
+    70
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   },
+   "inputs": [
+    {
+     "localized_name": "samples",
+     "name": "samples",
+     "type": "LATENT",
+     "link": 19
+    },
+    {
+     "localized_name": "vae",
+     "name": "vae",
+     "type": "VAE",
+     "link": 20
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      21
+     ]
+    }
+   ],
+   "title": "Decode"
+  },
+  {
+   "id": 24,
+   "type": "ImageFromBatch",
+   "pos": [
+    2240,
+    270
+   ],
+   "size": [
+    400,
+    100
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "ImageFromBatch"
+   },
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 21
+    },
+    {
+     "localized_name": "batch_index",
+     "name": "batch_index",
+     "type": "INT",
+     "widget": {
+      "name": "batch_index"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "length",
+     "name": "length",
+     "type": "INT",
+     "widget": {
+      "name": "length"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      22,
+      24
+     ]
+    }
+   ],
+   "title": "Drop 4n+1 padding frames",
+   "widgets_values": [
+    0,
+    48
+   ],
+   "widgets_values_named": {
+    "batch_index": 0,
+    "length": 48
+   }
+  },
+  {
+   "id": 25,
+   "type": "CreateVideo",
+   "pos": [
+    2680,
+    40
+   ],
+   "size": [
+    380,
+    80
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "CreateVideo"
+   },
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 22
+    },
+    {
+     "localized_name": "fps",
+     "name": "fps",
+     "type": "FLOAT",
+     "widget": {
+      "name": "fps"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "shape": 7,
+     "type": "AUDIO",
+     "link": null
+    },
+    {
+     "localized_name": "bit_depth",
+     "name": "bit_depth",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "bit_depth"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "color_space",
+     "name": "color_space",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "color_space"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "chroma_subsampling",
+     "name": "chroma_subsampling",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "chroma_subsampling"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "codec",
+     "name": "codec",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "codec"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "VIDEO",
+     "name": "VIDEO",
+     "type": "VIDEO",
+     "links": [
+      23
+     ]
+    }
+   ],
+   "title": "Look preview video",
+   "widgets_values": [
+    24,
+    "auto",
+    "sRGB",
+    "auto",
+    "none"
+   ],
+   "widgets_values_named": {
+    "fps": 24,
+    "bit_depth": "auto",
+    "color_space": "sRGB",
+    "chroma_subsampling": "auto",
+    "codec": "none"
+   }
+  },
+  {
+   "id": 26,
+   "type": "SaveVideo",
+   "pos": [
+    2680,
+    190
+   ],
+   "size": [
+    380,
+    130
+   ],
+   "flags": {},
+   "order": 20,
+   "mode": 0,
+   "properties": {},
+   "inputs": [
+    {
+     "localized_name": "video",
+     "name": "video",
+     "type": "VIDEO",
+     "link": 23
+    },
+    {
+     "localized_name": "filename_prefix",
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "format",
+     "name": "format",
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "widget": {
+      "name": "format"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "codec",
+     "name": "format.codec",
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "widget": {
+      "name": "format.codec"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "codec",
+     "name": "codec",
+     "shape": 7,
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "widget": {
+      "name": "codec"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "video",
+     "name": "video",
+     "type": "VIDEO",
+     "links": null
+    }
+   ],
+   "title": "Save look preview",
+   "widgets_values": [
+    "pv/SH010/v001/look_preview",
+    "auto",
+    "auto",
+    "auto"
+   ],
+   "widgets_values_named": {
+    "filename_prefix": "pv/SH010/v001/look_preview",
+    "format": "auto",
+    "format.codec": "auto",
+    "codec": "auto"
+   }
+  },
+  {
+   "id": 27,
+   "type": "SaveImage",
+   "pos": [
+    2680,
+    520
+   ],
+   "size": [
+    380,
+    300
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "properties": {},
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 24
+    },
+    {
+     "localized_name": "filename_prefix",
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": null
+    }
+   ],
+   "title": "Save AI frames (PNG master)",
+   "widgets_values": [
+    "pv/SH010/v001/look_frames/f"
+   ],
+   "widgets_values_named": {
+    "filename_prefix": "pv/SH010/v001/look_frames/f"
+   }
+  },
+  {
+   "id": 28,
+   "type": "Note",
+   "pos": [
+    null,
+    null
+   ],
+   "size": [
+    null,
+    null
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "properties": {},
+   "inputs": [],
+   "outputs": [],
+   "widgets_values": [
+    "PixelVerse - Wan2.1 VACE video-to-video\n- guide_video: fixed-range inverse depth (near = white). mask: white = AI may regenerate.\n- length must be 4n+1 (49 for a 48-frame shot). ImageFromBatch length = real frame count.\n- Wan-native sizes, multiples of 16: 848x480 (preview), 1280x720 (final).\n- denoise stays 1.0: VACE generates from the guide. Use 'strength' on the VACE node for guide adherence.\n- Reference image optional: bypass the LoadImage node (Ctrl+B) to run without one.\n- Seed is fixed on purpose; change it only to make a new look version."
+   ],
+   "widgets_values_named": {
+    "text": "PixelVerse - Wan2.1 VACE video-to-video\n- guide_video: fixed-range inverse depth (near = white). mask: white = AI may regenerate.\n- length must be 4n+1 (49 for a 48-frame shot). ImageFromBatch length = real frame count.\n- Wan-native sizes, multiples of 16: 848x480 (preview), 1280x720 (final).\n- denoise stays 1.0: VACE generates from the guide. Use 'strength' on the VACE node for guide adherence.\n- Reference image optional: bypass the LoadImage node (Ctrl+B) to run without one.\n- Seed is fixed on purpose; change it only to make a new look version."
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   4,
+   0,
+   "MODEL"
+  ],
+  [
+   2,
+   2,
+   0,
+   5,
+   1,
+   "CLIP"
+  ],
+  [
+   3,
+   2,
+   0,
+   6,
+   1,
+   "CLIP"
+  ],
+  [
+   4,
+   10,
+   0,
+   11,
+   0,
+   "VIDEO"
+  ],
+  [
+   5,
+   12,
+   0,
+   13,
+   0,
+   "VIDEO"
+  ],
+  [
+   6,
+   13,
+   0,
+   14,
+   0,
+   "IMAGE"
+  ],
+  [
+   7,
+   5,
+   0,
+   20,
+   0,
+   "CONDITIONING"
+  ],
+  [
+   8,
+   6,
+   0,
+   20,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   9,
+   3,
+   0,
+   20,
+   2,
+   "VAE"
+  ],
+  [
+   10,
+   11,
+   0,
+   20,
+   8,
+   "IMAGE"
+  ],
+  [
+   11,
+   14,
+   0,
+   20,
+   9,
+   "MASK"
+  ],
+  [
+   12,
+   15,
+   0,
+   20,
+   10,
+   "IMAGE"
+  ],
+  [
+   13,
+   4,
+   0,
+   21,
+   0,
+   "MODEL"
+  ],
+  [
+   14,
+   20,
+   0,
+   21,
+   6,
+   "CONDITIONING"
+  ],
+  [
+   15,
+   20,
+   1,
+   21,
+   7,
+   "CONDITIONING"
+  ],
+  [
+   16,
+   20,
+   2,
+   21,
+   8,
+   "LATENT"
+  ],
+  [
+   17,
+   21,
+   0,
+   22,
+   0,
+   "LATENT"
+  ],
+  [
+   18,
+   20,
+   3,
+   22,
+   1,
+   "INT"
+  ],
+  [
+   19,
+   22,
+   0,
+   23,
+   0,
+   "LATENT"
+  ],
+  [
+   20,
+   3,
+   0,
+   23,
+   1,
+   "VAE"
+  ],
+  [
+   21,
+   23,
+   0,
+   24,
+   0,
+   "IMAGE"
+  ],
+  [
+   22,
+   24,
+   0,
+   25,
+   0,
+   "IMAGE"
+  ],
+  [
+   23,
+   25,
+   0,
+   26,
+   0,
+   "VIDEO"
+  ],
+  [
+   24,
+   24,
+   0,
+   27,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "1  Models (core nodes, fp8 cast on load)",
+   "bounding": [
+    10,
+    10,
+    140,
+    80
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "2  Guides rendered from Blender (pv.py uploads these)",
+   "bounding": [
+    10,
+    10,
+    140,
+    80
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "3  Conditioning and sampling",
+   "bounding": [
+    10,
+    10,
+    140,
+    80
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 4,
+   "title": "4  Decode, trim padding, save",
+   "bounding": [
+    10,
+    10,
+    140,
+    80
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.9,
+   "offset": [
+    416,
+    110
+   ]
+  }
+ },
+ "version": 0.4
+}

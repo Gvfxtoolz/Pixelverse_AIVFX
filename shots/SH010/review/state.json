@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "shot": "SH010",
+ "versions": {
+  "v001": {
+   "route": "B (built from plan)",
+   "parent": null,
+   "created": "2026-12-10T03:18:53+00:00",
+   "sha256_at_registration": "5f20dc33cb3757d396bc5f80cf8ba59543c6c81dfb30e52b5262f65f9e860b67",
+   "fingerprints": {
+    "timing": "c2aade6e0a9251b1",
+    "lights": "138d3ace36228cfc",
+    "geometry": "2189b8a4cab2a88a",
+    "materials": "2dabdcdd912efc69",
+    "render": "2796f4914c98a5f5",
+    "camera": "e8d1e33aa0bfb763"
+   }
+  }
+ },
+ "renders": {
+  "v001": {
+   "sample": {
+    "dir": "v001/exr_sample",
+    "frames": 5,
+    "size": [
+     960,
+     540
+    ],
+    "samples": 64,
+    "scene_sha256": "5f20dc33cb3757d396bc5f80cf8ba59543c6c81dfb30e52b5262f65f9e860b67",
+    "time": "2026-12-10T03:29:07+00:00",
+    "bytes": 490745789
+   }
+  }
+ },
+ "blockouts": {
+  "v001": {
+   "scene_sha256": "5f20dc33cb3757d396bc5f80cf8ba59543c6c81dfb30e52b5262f65f9e860b67",
+   "movie": "v001/blockout/SH010_v001_blockout.mp4",
+   "movie_sha256": "e9d2b29d690e176dc22676373151fce58bc704165c99d7c1a0356f8f996863ed",
+   "frames": 48,
+   "size": [
+    960,
+    540
+   ],
+   "fps": 24,
+   "time": "2026-12-10T03:19:30+00:00"
+  }
+ },
+ "looks": {},
+ "approvals": [],
+ "notes": [],
+ "events": [
+  {
+   "time": "2026-12-10T03:18:53+00:00",
+   "msg": "SH010 v001 registered via route B (built from plan)"
+  },
+  {
+   "time": "2026-12-10T03:19:30+00:00",
+   "msg": "blockout rendered for v001: 48 frames 960x540"
+  },
+  {
+   "time": "2026-12-10T03:29:07+00:00",
+   "msg": "EXR sample rendered for v001: 5 frames 960x540 @ 64 spp"
+  }
+ ]
+}

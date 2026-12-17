@@ -1,0 +1,60 @@
+# PixelVerse Studio - the one config file. Paths may be absolute or relative to this file.
+# Windows: write paths with forward slashes ("D:/Blender/blender.exe") or single quotes ('D:\Blender\blender.exe').
+
+[paths]
+shots_root   = "shots"                  # one folder per shot: shots/SH010/...
+asset_roots  = []                       # extra folders searched for textures / linked libraries (Route A)
+final_output = "shots"                  # finals go to <final_output>/<shot>/<version>/final/ ; e.g. "E:/PixelVerse/out"
+
+[blender]
+mode   = "bpy"                          # "exe" = run Blender itself, "bpy" = run the pip `bpy` module (4.5.x, Python 3.11)
+exe    = "C:/Program Files/Blender Foundation/Blender 4.5/blender.exe"   # used when mode = "exe"
+device = "GPU"                          # GPU = OptiX/CUDA/HIP/oneAPI/Metal, falls back to CPU with a warning; or "CPU"
+
+[python]
+# Interpreter that has numpy, OpenEXR, Pillow (+ bpy when blender.mode = "bpy").
+# Leave empty to use the interpreter that runs pv.py.
+tools = ""
+
+[tools]
+ffmpeg = "ffmpeg"                       # must be on PATH, or give a full path
+
+[comfy]
+url        = "http://127.0.0.1:8188"
+unet       = "wan2.1_vace_14B_fp16.safetensors"
+weight_dtype = "fp8_e4m3fn"
+clip       = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+vae        = "wan_2.1_vae.safetensors"
+upscale_model = "RealESRGAN_x4plus.pth"
+ai_width   = 848                        # native generation size (multiple of 16). Reported separately from upscale and final.
+ai_height  = 480
+steps      = 20
+cfg        = 6.0
+seed       = 424242
+positive   = "cinematic photograph, brick facade with a reflective window, soft evening light, film grain"
+
+[defaults]
+frame_start = 1
+frame_end   = 48                        # 48 frames
+fps         = 24
+preview_w   = 960                       # blockout + look-preview size
+preview_h   = 540
+final_w     = 3840
+final_h     = 2160
+blockout_engine = "WORKBENCH"           # fast layout/camera/timing check. Workbench ignores scene lights and fog: use "CYCLES" to review lighting
+blockout_samples = 16                   # Cycles samples when blockout_engine = "CYCLES"
+preview_exr_samples = 48                # EXR used to feed the look preview
+final_samples = 512
+final_denoise = true
+exr_depth   = "32"                      # "16" = half float (about half the disk) ; data passes stay float32 either way
+exr_codec   = "ZIP"
+seed        = 7
+max_bounces = 6
+sample_frames = "1,2,24,25,48"         # the small EXR test: frames (consecutive pairs let the motion-vector check run) and size
+sample_w = 960
+sample_h = 540
+sample_samples = 64
+
+[shot.SH010]
+description = "Camera trucks past a foreground pillar, revealing a textured facade with a reflective window."
+protect = []                            # Cryptomatte object names to protect from AI regeneration, e.g. ["Window_Glass"]
