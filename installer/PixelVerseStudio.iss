@@ -39,4 +39,4 @@ begin
   if (CurPageID = wpFinished) and (not WebView2Present()) then
     MsgBox('The Microsoft Edge WebView2 runtime was not found. Windows 11 includes it; on Windows 10 install it from https://developer.microsoft.com/microsoft-edge/webview2/ . Without it the app opens in your web browser instead.', mbInformation, MB_OK);
 end;
-; The user's workspace (shots, renders, settings) lives in Documents\PixelVerse and is never touched by the uninstaller.
+// The user's workspace (shots, renders, settings) lives in Documents\PixelVerse and is never touched by the uninstaller.

@@ -15,6 +15,6 @@ if (-not (Test-Path "dist\PixelVerseStudio\PixelVerseStudio.exe")) { throw "PyIn
 Compress-Archive -Force -Path "dist\PixelVerseStudio\*" -DestinationPath "dist\PixelVerseStudio-portable.zip"
 $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)
 if (-not $iscc) { $c = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"; if (Test-Path $c) { $iscc = $c } }
-if ($iscc) { & $iscc "installer\PixelVerseStudio.iss"; Write-Host "Installer: dist_installer\" }
+if ($iscc) { & $iscc "installer\PixelVerseStudio.iss"; if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit $LASTEXITCODE): see the messages above" }; Write-Host "Installer: dist_installer\" }
 else { Write-Host "Inno Setup not found: portable zip is dist\PixelVerseStudio-portable.zip. Install Inno Setup 6 and run again for Setup.exe." }
 Write-Host "Not signed: Windows SmartScreen will warn on first run until the exe is code-signed with your studio's certificate."
