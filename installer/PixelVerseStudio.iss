@@ -25,9 +25,17 @@ Name: "{autoprograms}\PixelVerse Studio"; Filename: "{app}\PixelVerseStudio.exe"
 Name: "{autodesktop}\PixelVerse Studio"; Filename: "{app}\PixelVerseStudio.exe"; Tasks: desktopicon
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop icon"; Flags: unchecked
+Name: "installpython"; Description: "Install Python 3.11 with winget (about 30 MB; the app needs it to build its tools environment)"; Check: not Py311Present
 [Run]
+Filename: "{cmd}"; Parameters: "/c winget install -e --id Python.Python.3.11 --silent --accept-package-agreements --accept-source-agreements"; StatusMsg: "Installing Python 3.11 (needs internet)..."; Flags: runhidden waituntilterminated; Tasks: installpython
 Filename: "{app}\PixelVerseStudio.exe"; Description: "Start PixelVerse Studio"; Flags: nowait postinstall skipifsilent
 [Code]
+function Py311Present(): Boolean;
+var v: String;
+begin
+  Result := RegQueryStringValue(HKCU, 'Software\Python\PythonCore\3.11\InstallPath', '', v)
+         or RegQueryStringValue(HKLM, 'SOFTWARE\Python\PythonCore\3.11\InstallPath', '', v);
+end;
 function WebView2Present(): Boolean;
 var v: String;
 begin

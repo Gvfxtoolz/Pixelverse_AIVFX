@@ -27,6 +27,10 @@
 * **LTX Alpha Gen itself was never run.** Its limits and settings come from docs.ltx.io and the Hugging Face model card. The app does not run it and does not call any hosted service for it.
 * Transparent film is a global default (`defaults.film_transparent`), applied to EXR renders only.
 
+## Added 2026-12-19: first-time Setup page and installer prerequisite
+* The app opens a Setup page (5 ordered steps) when the tools are not ready; screenshot-checked in a browser here. Each step reuses the existing connector actions, which are tested on Linux only.
+* The installer has an optional winget step to install Python 3.11. Compiled by the Windows CI build only if the latest run says so; it has never been run on a PC.
+
 ## Known limits
 * Maya / Houdini / Unreal are file hand-offs (FBX / Alembic / USD), not live links. Materials do not survive these formats beyond simple ones.
 * The 480x270 sample EXR fails the normals-length check (19 other checks pass); the 960x540 samples pass. Thresholds were not tuned and the cause is unconfirmed.

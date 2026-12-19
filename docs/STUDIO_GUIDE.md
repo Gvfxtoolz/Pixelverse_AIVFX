@@ -2,7 +2,9 @@
 
 ## Install
 1. Run `PixelVerseStudio-Setup-<version>.exe` (per-user install, no administrator rights needed) or unzip the portable zip anywhere.
-2. Start **PixelVerse Studio**. The first start creates a workspace in `Documents\PixelVerse` (change it with `--workspace D:\Work`).
+2. During setup, leave **Install Python 3.11 with winget** ticked if Python 3.11 is not on the PC (the installer only offers it when missing). The installer installs the app and, optionally, that one prerequisite; everything else is done by the app's **Setup** page below.
+2b. Start **PixelVerse Studio**; on first start it opens **Setup**, a five-step list (Python tools, Blender 4.5, FFmpeg, ComfyUI, AI models). Each step shows what it will run and its size before it starts.
+2c. The first start creates a workspace in `Documents\PixelVerse` (change it with `--workspace D:\Work`).
    All shots, renders, notes, approvals and settings live there; uninstalling the app never deletes it.
 3. Open **Connectors** and follow the red/amber items top to bottom:
    | Connector | What the button does |

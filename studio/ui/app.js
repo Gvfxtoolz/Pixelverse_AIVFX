@@ -77,6 +77,30 @@ tick(); TIMER = setInterval(tick, 3000);
 const VIEWS = {};
 
 /* ------------------------------------------------------------------ dashboard */
+VIEWS.setup = {
+  async load() { return { c: await api("/api/connectors?refresh=1") }; },
+  draw(v, { c }) {
+    const models = c.comfyui.models || [], missing = models.filter(m => !m.present);
+    const steps = [
+      { t: "Python tools", d: "A private Python environment with numpy, OpenEXR, Pillow and Blender's bpy module. Needs Python 3.11 installed.", ok: c.python_env.ok, btn: "Create environment…", fn: () => planDialog("python_env.create") },
+      { t: "Blender 4.5", d: "Uses an installed Blender 4.5 if found, otherwise the bpy module from step 1.", ok: c.blender.ok,
+        btn: ((c.blender.candidates || []).find(b => b.ok)) ? "Use the Blender found" : "Use the bpy module",
+        fn: () => guard(async () => { const b = (c.blender.candidates || []).find(x => x.ok); await api("/api/connector/run", b ? { action: "blender.link", path: b.path } : { action: "blender.use_bpy" }); toast("saved"); SIG = ""; render(true); }) },
+      { t: "FFmpeg", d: "Makes the preview and review movies.", ok: c.ffmpeg.ok, btn: "Install with winget…", fn: () => planDialog("ffmpeg.install") },
+      { t: "ComfyUI", d: "Runs the AI look. Install the portable build (about 2 GB, experimental) or point Connectors at one you already have, then start it.", ok: c.comfyui.ok || c.comfyui.server,
+        btn: (c.comfyui.installs || []).length ? "Open Connectors to start it" : "Install ComfyUI…", fn: () => ((c.comfyui.installs || []).length ? go("#/connectors") : planDialog("comfyui.install")) },
+      { t: "AI models", d: missing.length ? missing.length + " of " + models.length + " model files missing. Sizes are shown before anything downloads (about 42 GB for the full set)." : "All model files found.", ok: !!models.length && !missing.length,
+        btn: "Download missing models…", fn: () => planDialog("comfyui.models") }];
+    const next = steps.findIndex(x => !x.ok);
+    v.append(h("h1", {}, "First-time setup"), h("p", { class: "sub" }, "Work down the list. Each step shows exactly what it will run and how big it is before it starts, and runs as a job you can watch in Queue. Come back here and press Re-check after a step finishes."));
+    steps.forEach((x, i) => v.append(h("div", { class: "card", style: "margin-bottom:10px" + (i === next ? ";border-color:var(--accent)" : "") },
+      h("div", { class: "row sp" }, h("h3", {}, h("span", { class: "dot " + (x.ok ? "ok" : "warn") }), (i + 1) + ". " + x.t), badge(x.ok ? "ready" : "blocked", x.ok ? "done" : (i === next ? "next" : "to do"))),
+      h("p", { class: "dim" }, x.d), x.ok ? null : h("button", { class: i === next ? "pri" : "", onclick: x.fn }, x.btn))));
+    v.append(h("div", { class: "row", style: "margin-top:14px" }, h("button", { onclick: () => guard(async () => { await api("/api/connectors?refresh=1"); SIG = ""; render(true); toast("checked"); }) }, "Re-check"),
+      next < 0 ? h("a", { href: "#/dashboard", class: "badge ready", style: "text-decoration:none" }, "All set: create the test shot") : null),
+      h("p", { class: "dim" }, "Optional and not needed for the first test: After Effects, Nuke, CorridorKey, Maya, Houdini, Unreal (see Connectors)."));
+  }
+};
 VIEWS.dashboard = {
   async load() { const [o, c] = await Promise.all([api("/api/overview"), api("/api/connectors")]); return { o, c }; },
   draw(v, { o, c }) {
@@ -86,7 +110,7 @@ VIEWS.dashboard = {
     v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, "Shots"), h("p", { class: "sub" }, "Each shot goes through two director approvals before the expensive steps run.")),
       h("button", { class: "pri", onclick: newShotDialog }, "+ New shot")));
     v.append(h("div", { class: "row", style: "margin-bottom:16px" }, ...health.map(([n, ok]) => h("a", { href: "#/connectors", class: "badge " + (ok ? "ready" : "blocked"), style: "text-decoration:none" }, h("span", { class: "dot " + (ok ? "ok" : "warn") }), n))));
-    if (bad) v.append(h("div", { class: "warnbox" }, "Some connectors need setup before every step can run. ", h("a", { href: "#/connectors", style: "color:inherit" }, "Open Connectors")));
+    if (bad) v.append(h("div", { class: "warnbox" }, "Some connectors need setup before every step can run. ", h("a", { href: "#/setup", style: "color:inherit" }, "Open first-time setup"), " or ", h("a", { href: "#/connectors", style: "color:inherit" }, "Connectors")));
     if (!o.shots.length) { v.append(h("div", { class: "empty" }, h("h3", {}, "No shots yet"), h("p", {}, "Start with a built-in test scene, register your own .blend, or import an FBX / Alembic / USD export from Maya, Houdini or Unreal."), h("button", { class: "pri", onclick: newShotDialog }, "Create your first shot"))); return; }
     v.append(h("div", { class: "grid g3" }, ...o.shots.map(s => h("div", { class: "card click", onclick: () => go("#/shot/" + s.shot) },
       h("div", { class: "row sp" }, h("h3", {}, s.shot), h("span", { class: "dim" }, s.latest)),
@@ -382,3 +406,6 @@ VIEWS.handoff = {
     v.append(out);
   }
 };
+
+// First start with no page chosen: open the setup list if the tools are not ready yet.
+(async () => { try { if (!location.hash) { const c = await api("/api/connectors"); if (!c.python_env.ok || !c.blender.ok || !c.ffmpeg.ok) go("#/setup"); } } catch (e) {} })();
