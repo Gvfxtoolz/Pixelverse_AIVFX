@@ -1,4 +1,4 @@
-# Windows acceptance • v0.2.0-alpha.3
+# Windows acceptance • v0.2.0-alpha.4
 
 For the EnT operator when assigned. Use a separate test workspace. Verify the
 tag, build run revision and sidebar version first. Leave other installations
@@ -26,5 +26,11 @@ Stop and report any failure. Do not edit code or issue production approvals.
    revision and a history entry. Mark one task complete and verify both
    snapshots after restart. Approval gates must remain unchanged. Check that
    the variants selector retains its provider after a redraw without running it.
-7. Report findings to the user with file evidence. Roll back with the older
+7. Open Production → Reports & backups in the disposable project. Export
+   Excel. Inspect Overview, Shots, Artist log, Briefs and Plan history.
+   Check shot ID, revision and note text against the source. Create a backup,
+   change the project name, then recover the earlier backup. Verify the old
+   name in the separate recovered database and the new name in the active
+   workspace. Expect no copied media, approval state or credential files.
+8. Report findings to the user with file evidence. Roll back with the older
    portable build and a separate workspace backup, never a database downgrade.

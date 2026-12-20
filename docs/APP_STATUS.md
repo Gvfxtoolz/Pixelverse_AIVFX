@@ -1,5 +1,20 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## 0.2.0-alpha.4 • Production records
+
+Production → Reports & backups exports five Excel sheets and creates
+checked SQLite snapshots. Recovery always targets a new, separate folder.
+See PRODUCTION_RECORDS.md for scope and recovery steps. Media, project
+settings and file-based approvals require a separate full workspace backup.
+
+Windows developer checks passed 80/80 before and 84/84 after changes.
+Unittest discovery passed 10/10 with XlsxWriter 3.3.7 and openpyxl 3.1.5.
+An independent readback of a synthetic report verified 103 artist updates,
+literal formula-like text, a leading-zero project code and task status.
+Tests recovered one snapshot twice without changing the active project.
+Node syntax and offline view checks passed. Interactive Excel and packaged
+desktop behaviour await EnT validation.
+
 ## 0.2.0-alpha.3 • Revision plans
 
 Workspace → saved brief → Plan a shot creates a manual department checklist

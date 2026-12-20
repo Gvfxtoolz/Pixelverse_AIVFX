@@ -2,4 +2,5 @@
 # that the app creates for you in Connectors -> Python tools).
 pywebview>=5.0
 keyring>=24
+XlsxWriter==3.3.7
 py7zr>=0.21        # only used by the optional one-click ComfyUI installer

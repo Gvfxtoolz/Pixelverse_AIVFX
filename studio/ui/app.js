@@ -107,6 +107,48 @@ function productionEditor(project, shot) {
   ]);
 }
 
+async function manageRecords() {
+  const request = (action, id) => api("/api/records", {action, id});
+  const {backups} = await request("list");
+  const picker = choice("Backup (UTC)", backups);
+  const status = h("div", {role:"status", style:"overflow-wrap:anywhere"});
+  const buttons = [];
+  function actionButton(label, key) {
+    const button = uiButton(label, async () => {
+      for (const b of buttons) b.disabled = true;
+      status.textContent = "Preparing local files…";
+      try {
+        const result = await request(key, picker.value);
+        if (key === "backup") {
+          picker.prepend(h("option",{value:result.id},result.id));
+          picker.value = result.id;
+        }
+        const path = h("input",{class:"full",readonly:true,value:result.path,"aria-label":"Output path"});
+        path.onfocus = () => path.select();
+        status.replaceChildren(h("p",{},key === "recover" ? "Recovered a separate copy. The active database is unchanged." : "Saved locally."),path);
+        if (result.counts) status.append(h("p",{class:"dim"},
+          result.counts.briefs+" briefs · "+result.counts.activity+" artist updates · "+result.counts.shot_plans+" plans"));
+      } catch(e) { status.textContent=e.message; }
+      finally {
+        for (const b of buttons) b.disabled = false;
+        recover.disabled = !picker.value;
+      }
+    });
+    buttons.push(button);
+    return button;
+  }
+  const recover = actionButton("Recover a copy","recover");
+  recover.disabled = !backups.length;
+  modal("Production records",h("div",{},
+    h("h3",{},"Excel report"),
+    h("p",{class:"dim"},"Export shot status, the complete artist log, briefs and plan history. The workbook may contain confidential notes."),
+    actionButton("Export Excel","excel"),
+    h("h3",{style:"margin-top:20px"},"Production database"),
+    h("p",{class:"dim"},"Backups contain project details, briefs, assignments and plans. Back up media, approval files and workspace settings separately."),
+    actionButton("Create backup","backup"), h("label",{},"Saved backup · UTC"),
+    h("div",{class:"row"},picker,recover),status));
+}
+
 VIEWS.production = {
   load: () => api("/api/production"),
   draw(v, { project, shots, history }) {
@@ -115,7 +157,8 @@ VIEWS.production = {
       h("tbody", {}, rows.map(row => h("tr", {}, row.map(cell => h("td", { style: "overflow-wrap:anywhere" }, cell || "—")))))));
     const button = (label, onclick) => h("button", { onclick, class: "sm" }, label);
     v.append(h("div", { class: "row sp" }, h("h1", {}, project ? project.code + " · " + project.name : "Production"),
-      button(project ? "Edit project" : "Set up project", () => productionEditor(project))));
+      h("div",{class:"row"},uiButton("Reports & backups", manageRecords),
+        button(project ? "Edit project" : "Set up project", () => productionEditor(project)))));
     if (!project) {
       v.append(h("p", { class: "sub" }, "Name this workspace to start assigning its existing shots and recording artist updates."));
       return;

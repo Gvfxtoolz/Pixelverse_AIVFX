@@ -22,6 +22,7 @@ from studio import connectors as K
 from studio import handoff as H
 from studio import providers as P
 from studio import production
+from studio import records
 from studio.library import Library
 from studio import secrets as S
 from studio.jobs import Manager, script_cmd
@@ -356,6 +357,17 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _post(self, path, d):
+            if path == "/api/records":
+                action = d.get("action")
+                if action == "list":
+                    return self._send(200, {"backups": records.snapshots(app.workspace)})
+                if action == "backup":
+                    return self._send(200, records.backup(app.workspace))
+                if action == "recover":
+                    return self._send(200, records.recover(app.workspace, d["id"]))
+                if action == "excel":
+                    return self._send(200, records.export(app.workspace, app.shots()))
+                raise PVError("Unknown records action")
             if path == "/api/library/scan":
                 app.library.scan(d["source"])
                 return self._send(202, {"ok": True})

@@ -6,4 +6,5 @@ __pycache__/
 .pv/
 *.sqlite3
 *.sqlite3-*
+Production_Records/
 *.pyc

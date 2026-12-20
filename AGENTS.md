@@ -2,7 +2,8 @@
 
 For each published version, bump AppVer in installer/PixelVerseStudio.iss,
 update docs/APP_STATUS.md and run the Studio suite and
-`python -m unittest discover -s tests -p "test_[dl]*.py"`.
+`python -m unittest discover -s tests -p "test_[dlr]*.py"` with
+requirements-app.txt and openpyxl available. Run `node tests/test_views.cjs`.
 The standalone Studio suite runs separately. Before long steps and after
 milestones save the current revision, remaining tasks and test evidence in
 the local project checkpoint. Keep workstation paths and private logs out of Git.

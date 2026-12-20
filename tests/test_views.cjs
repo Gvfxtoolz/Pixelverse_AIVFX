@@ -24,15 +24,16 @@ const sandbox = {
   document, window:new Element("window"), location:{hash:"#/home",search:"?t=fixture"},
   sessionStorage:{setItem(){}}, URLSearchParams, setInterval(){},
   fetch:async url=>({ok:true,json:async()=>url==="/api/overview"?
-    {workspace:"fixture",shots:[],jobs:{queued:0,running:0}}:[]})
+    {workspace:"fixture",shots:[],jobs:{queued:0,running:0}}:url==="/api/records"?{backups:[]}:[]})
 };
 const code = ui("app.js");
 vm.runInNewContext(code+String.raw`
   globalThis.views=VIEWS;
   globalThis.card=planCard;
   globalThis.editor=editPlan;
+  globalThis.records=manageRecords;
 `,sandbox);
-setImmediate(()=>{
+setImmediate(async ()=>{
   assert.match(nodes["#view"].text,/Save brief/);
   const brief={id:7,body:"Keep sign",route:"Hybrid",budget:"Offline",recorded:"2026-12-21"};
   const root = new Element("div");
@@ -49,5 +50,11 @@ setImmediate(()=>{
     sandbox.views.library.draw(v,{...base,source,items:[{name:"Smoke",path:"test"}]});
     assert.match(v.text,source==="stock"?/Play preview/:/Copy folders/);
   }
-  console.log("PASS offline view contracts for workspace, plan, history, Bridge and stock");
+  const production = new Element("div");
+  sandbox.views.production.draw(production,{project:{name:"Example",code:"EX"},shots:[],history:[]});
+  assert.match(production.text,/Reports & backups/);
+  await sandbox.records();
+  assert.match(nodes["#modal"].text,/Export Excel/);
+  assert.match(nodes["#modal"].text,/Recover a copy/);
+  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock and records");
 });

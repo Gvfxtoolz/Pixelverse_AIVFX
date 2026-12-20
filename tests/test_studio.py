@@ -106,6 +106,14 @@ history = call(plans_url)[1]
 check("original plan preserved", len(history) == 2 and history[0]["tasks"][0]["done"]
       and not history[1]["tasks"][0]["done"] and history[0]["body"] == "Protect signs")
 check("plans isolated by shot", call("/api/plans?shot=T2")[1] == [])
+records = "/api/records"
+check("backup requires token", call(records, {"action":"backup"}, tok="")[0] == 401)
+saved = call(records, {"action":"backup"})[1]
+check("snapshot listed", saved["id"] in call(records, {"action":"list"})[1]["backups"])
+check("reject arbitrary restore source", call(records, {"action":"recover", "id":"../production"})[0] == 400)
+copy = call(records, {"action":"recover", "id":saved["id"]})[1]
+check("restore in isolated folder", copy["counts"] == saved["counts"] and os.path.isfile(copy["path"])
+      and copy["path"] != saved["path"])
 entry = {"action": "log", "shot": "T1", "version": "v001", "sequence": "SQ01",
          "artist": "Artist", "task": "Layout", "due": "2027-03-01", "note": "First pass"}
 check("reject stale revision", call(hub, dict(entry, version="v009"))[0] == 400)
