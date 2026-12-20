@@ -8,6 +8,7 @@
 """
 import json
 import mimetypes
+import ntpath
 import os
 import time
 import urllib.error
@@ -18,6 +19,26 @@ import uuid
 
 class ComfyError(RuntimeError):
     pass
+
+
+WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
+    prefix + n for prefix in ("COM", "LPT") for n in "0123456789¹²³"
+}
+
+
+def output_name(item):
+    folder = item.get("subfolder", "")
+    name = item.get("filename")
+    if not isinstance(folder, str) or not isinstance(name, str):
+        raise ComfyError("Expected a ComfyUI output filename and optional subfolder")
+    parts = (folder.replace("\\", "/").split("/") if folder else []) + [name]
+    for part in parts:
+        if (not part or part.endswith((".", " ")) or ntpath.isabs(part)
+                or any(ord(c) < 32 or c in '<>:"|?*' for c in part)
+                or part.split(".")[0].rstrip().upper() in WINDOWS_DEVICES
+                or "/" in part or "\\" in part):
+            raise ComfyError("Unsafe ComfyUI output path")
+    return "_".join(parts)
 
 
 class Comfy:
@@ -129,10 +150,10 @@ class Comfy:
                 for f in out.get(kind, []) or []:
                     if f.get("type") == "temp":
                         continue
+                    dst = os.path.join(out_dir, output_name(f))
                     q = urllib.parse.urlencode({"filename": f["filename"], "subfolder": f.get("subfolder", ""), "type": f.get("type", "output")})
                     data = self._req("/view?" + q)
-                    dst = os.path.join(out_dir, f.get("subfolder", "").replace("/", "_") + ("_" if f.get("subfolder") else "") + f["filename"])
-                    with open(dst, "wb") as fh:
+                    with open(dst, "xb") as fh:
                         fh.write(data)
                     got.append(dst)
         return sorted(got)

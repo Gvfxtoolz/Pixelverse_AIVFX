@@ -1,5 +1,14 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## 0.1.1 • Windows ComfyUI import
+
+The initial installed build completed Wan generation for QA1220180641 but failed
+to save the first frame. Studio now flattens both path separators, rejects
+unsafe names and refuses overwrites. Offline replay in a separate workspace
+used the original 48 PNGs with simulated ComfyUI responses. The registered
+848 × 480 look reached review and release stayed locked. No fresh inference,
+installed-binary retest, look approval or final render was performed.
+
 ## Windows source validation on 2026-12-20
 
 All 62 checks passed on Windows with Python 3.11.18, bpy 4.5.18,
