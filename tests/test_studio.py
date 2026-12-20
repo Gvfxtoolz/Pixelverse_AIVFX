@@ -84,6 +84,20 @@ j2 = call("/api/shot/create", {"shot": "T2", "route": "B"})[1]["job"]
 r = wait_jobs([j1, j2])
 check("both shots created", all(j["status"] == "done" for j in r), [j["status"] for j in r])
 check("shot name validated", call("/api/shot/create", {"shot": "../x", "route": "B"})[0] == 400)
+hub = "/api/production"
+check("production requires token", call(hub, tok="")[0] == 401)
+check("project saved", call(hub, {"action": "project", "name": "Example", "code": "EX"})[0] == 200)
+entry = {"action": "log", "shot": "T1", "version": "v001", "sequence": "SQ01",
+         "artist": "Artist", "task": "Layout", "due": "2027-03-01", "note": "First pass"}
+check("reject stale revision", call(hub, dict(entry, version="v009"))[0] == 400)
+check("reject bad date", call(hub, dict(entry, due="2027-02-30"))[0] == 400)
+check("assign shot", call(hub, entry)[0] == 200)
+check("record next artist", call(hub, dict(entry, artist="Second"))[0] == 200)
+board = call(hub)[1]
+check("persistent assignment and history", board["project"]["code"] == "EX"
+      and board["shots"][0]["assignment"]["artist"] == "Second"
+      and board["shots"][1]["assignment"] is None
+      and [x["artist"] for x in board["history"]] == ["Second", "Artist"])
 b1 = call("/api/run", {"shot": "T1", "action": "blockout"})[1]["job"]
 b2 = call("/api/run", {"shot": "T2", "action": "blockout"})[1]["job"]
 r = wait_jobs([b1, b2], overlap_check="two blockouts run at the same time")

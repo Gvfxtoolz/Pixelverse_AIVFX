@@ -21,6 +21,7 @@ from pvcore import PVError
 from studio import connectors as K
 from studio import handoff as H
 from studio import providers as P
+from studio import production
 from studio import secrets as S
 from studio.jobs import Manager, script_cmd
 
@@ -260,6 +261,8 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _get(self, path, q):
+            if path == "/api/production":
+                return self._send(200, production.board(app.workspace, app.shots()))
             if path == "/api/overview":
                 return self._send(200, {"workspace": app.workspace, "token_ok": True, "shots": app.shots(), "lanes": app.jobs.lanes,
                                         "jobs": {s: sum(1 for j in app.jobs.list() if j["status"] == s) for s in ("queued", "running", "failed")},
@@ -338,6 +341,9 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _post(self, path, d):
+            if path == "/api/production":
+                production.save(app.workspace, d, app.shots())
+                return self._send(200, {"ok": True})
             if path == "/api/shot/create":
                 return self._send(200, app.action_shot_create(d))
             if path == "/api/run":

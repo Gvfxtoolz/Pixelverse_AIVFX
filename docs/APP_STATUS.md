@@ -1,5 +1,25 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## 0.2.0-alpha.1 • Production Hub
+
+Open Production and select Set up project to name the current workspace.
+Each workspace holds one project. Assign a shot by entering a sequence,
+artist and task. Log work adds an entry for the latest revision and updates
+the assignment. The board shows the last 100 entries. Existing approval gates
+remain authoritative. Close Studio before backing up the entire workspace,
+including .pv/production.sqlite3 and shots. Never commit production data.
+
+Windows source tests passed 69/69, plus two download tests. JavaScript passed
+node --check. The new UI and packaged installer have not been tested interactively.
+Artist names are self-reported. There are no user accounts, spreadsheet exports,
+automatic folder templates or delivery records in this first increment.
+
+Git history starts with baseline/0.1.0 for the original handoff, v0.1.1 for
+the Windows importer fix and v0.2.0-alpha.1 for this board. To inspect an older
+release without overwriting any files, run e.g.
+`git worktree add --detach ../PixelVerse-0.1.1 v0.1.1`.
+Use a separate copy of the corresponding workspace backup for older builds.
+
 ## 0.1.1 • Windows ComfyUI import
 
 The initial installed build completed Wan generation for QA1220180641 but failed

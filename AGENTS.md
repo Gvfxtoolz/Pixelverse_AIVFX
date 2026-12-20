@@ -1,7 +1,8 @@
 # Instructions for coding agents (Codex, ChatGPT, others)
 
 For each published version, bump AppVer in installer/PixelVerseStudio.iss,
-update docs/APP_STATUS.md and run the Studio suite and unittest discovery.
+update docs/APP_STATUS.md and run the Studio suite and
+`python -m unittest discover -s tests -p test_download.py`.
 Publish an immutable vMAJOR.MINOR.PATCH tag on GitHub, using a prerelease
 suffix for unfinished work. Never force-push or move old release tags.
 Keep private footage, credentials and production databases out of Git.

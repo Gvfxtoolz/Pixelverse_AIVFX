@@ -4,4 +4,6 @@ dist/
 dist_installer/
 __pycache__/
 .pv/
+*.sqlite3
+*.sqlite3-*
 *.pyc

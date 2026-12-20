@@ -76,6 +76,64 @@ tick(); TIMER = setInterval(tick, 3000);
 
 const VIEWS = {};
 
+function productionEditor(project, shot) {
+  const fields = shot ? [["sequence", "Sequence", 32], ["artist", "Artist", 80],
+    ["task", "Task", 100], ["due", "Due date (optional)", 10], ["note", "Work note (optional)", 1000]]
+    : [["name", "Project name", 100], ["code", "Project code", 24]];
+  const previous = shot ? shot.assignment : project;
+  const controls = {};
+  const body = h("div", {}, fields.map(([key, label, max]) => {
+    const input = h(key === "note" ? "textarea" : "input", { class: "full", maxlength: max,
+      type: key === "due" ? "date" : "text", value: key === "note" ? "" : previous?.[key] || "" });
+    controls[key] = input;
+    return h("label", {}, label, input);
+  }));
+  let pending = false;
+  modal(shot ? shot.shot + " · " + shot.latest : "Project details", body, [
+    { label: "Cancel" }, { label: shot ? "Add log entry" : "Save project", cls: "pri", fn: async () => {
+      if (pending) return false;
+      pending = true;
+      try {
+        const data = Object.fromEntries(Object.entries(controls).map(([key, el]) => [key, el.value.trim()]));
+        await api("/api/production", { ...data, action: shot ? "log" : "project", shot: shot?.shot, version: shot?.latest });
+        await render(true);
+      } catch (e) { toast(e.message, true); return false; }
+      finally { pending = false; }
+    } }
+  ]);
+}
+
+VIEWS.production = {
+  load: () => api("/api/production"),
+  draw(v, { project, shots, history }) {
+    const table = (headers, rows) => h("div", { class: "card", style: "overflow:auto" }, h("table", {},
+      h("thead", {}, h("tr", {}, headers.map(t => h("th", {}, t)))),
+      h("tbody", {}, rows.map(row => h("tr", {}, row.map(cell => h("td", { style: "overflow-wrap:anywhere" }, cell || "—")))))));
+    const button = (label, onclick) => h("button", { onclick, class: "sm" }, label);
+    v.append(h("div", { class: "row sp" }, h("h1", {}, project ? project.code + " · " + project.name : "Production"),
+      button(project ? "Edit project" : "Set up project", () => productionEditor(project))));
+    if (!project) {
+      v.append(h("p", { class: "sub" }, "Name this workspace to start assigning its existing shots and recording artist updates."));
+      return;
+    }
+    v.append(h("div", { class: "grid g3" }, [["Shots", shots.length], ["Unassigned", shots.filter(s => !s.assignment).length],
+      ["Released for final", shots.filter(s => s.released).length]].map(([name, count]) =>
+      h("div", { class: "card" }, h("span", { class: "dim" }, name), h("h2", {}, String(count))))),
+      h("div", { class: "row sp" }, h("h2", {}, "Shot assignments"), button("+ New shot", newShotDialog)));
+    if (!shots.length) v.append(h("p", { class: "dim" }, "Create your first shot to assign an artist."));
+    else v.append(table(["Shot", "Sequence", "Artist", "Task", "Due", "Scene", "Look", "Update"], shots.map(s => {
+      const a = s.assignment || {};
+      return [button(s.shot + " · " + s.latest, () => go("#/shot/" + s.shot)), a.sequence, a.artist, a.task, a.due,
+        badge(s.scene), badge(s.look), button(s.assignment ? "Log work" : "Assign", () => productionEditor(project, s))];
+    })));
+    v.append(h("h2", {}, "Artist log"));
+    if (history.length) v.append(h("p", { class: "dim" }, "Latest 100 updates"), table(
+      ["Recorded", "Shot", "Artist", "Task", "Note"], history.map(x =>
+        [new Date(x.recorded).toLocaleString(), x.sequence + " / " + x.shot + " · " + x.version, x.artist, x.task, x.note])));
+    else v.append(h("p", { class: "dim" }, "Assignments and work notes will appear here."));
+  }
+};
+
 /* ------------------------------------------------------------------ dashboard */
 VIEWS.setup = {
   async load() { return { c: await api("/api/connectors?refresh=1") }; },
