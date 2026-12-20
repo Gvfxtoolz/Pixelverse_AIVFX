@@ -86,6 +86,11 @@ check("both shots created", all(j["status"] == "done" for j in r), [j["status"] 
 check("shot name validated", call("/api/shot/create", {"shot": "../x", "route": "B"})[0] == 400)
 hub = "/api/production"
 check("production requires token", call(hub, tok="")[0] == 401)
+check("catalog requires token", call("/api/library", tok="")[0] == 401)
+check("empty workspace has no catalog", call("/api/library")[1]["total"] == 0)
+check("arbitrary scan path refused", call("/api/library/scan", {"source": ws})[0] == 400)
+check("local brief saved", call(hub, {"action":"brief", "body":"Protect signs", "route":"Hybrid", "budget":"Offline"})[0] == 200
+      and call("/api/briefs")[1][0]["body"] == "Protect signs")
 check("project saved", call(hub, {"action": "project", "name": "Example", "code": "EX"})[0] == 200)
 entry = {"action": "log", "shot": "T1", "version": "v001", "sequence": "SQ01",
          "artist": "Artist", "task": "Layout", "due": "2027-03-01", "note": "First pass"}

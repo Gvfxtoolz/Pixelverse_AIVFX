@@ -13,6 +13,9 @@ def connect(workspace):
     db = sqlite3.connect(root / "production.sqlite3")
     db.row_factory = sqlite3.Row
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS briefs (
+            id INTEGER PRIMARY KEY, recorded TEXT NOT NULL, body TEXT NOT NULL,
+            route TEXT NOT NULL, budget TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS project (
             id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL, code TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS activity (
@@ -32,6 +35,13 @@ def field(data, key, limit, required=True):
 
 def save(workspace, data, shots):
     with closing(connect(workspace)) as db, db:
+        if data.get("action") == "brief":
+            route, budget = field(data, "route", 32), field(data, "budget", 24)
+            if route not in ("Live action", "3D render", "Hybrid") or budget not in ("Offline", "Economy", "Balanced", "Quality"):
+                raise C.PVError("Choose a supported workflow and budget")
+            db.execute("INSERT INTO briefs(recorded,body,route,budget) VALUES(?,?,?,?)",
+                       (C.now(), field(data, "body", 5000), route, budget))
+            return
         if data.get("action") == "project":
             db.execute("INSERT OR REPLACE INTO project VALUES(1,?,?)",
                        (field(data, "name", 100), field(data, "code", 24)))
@@ -61,3 +71,8 @@ def board(workspace, shots):
         return {"project": dict(project) if project else None,
                 "shots": [dict(s, assignment=latest.get(s["shot"])) for s in shots],
                 "history": [dict(r) for r in history]}
+
+
+def briefs(workspace):
+    with closing(connect(workspace)) as db:
+        return [dict(r) for r in db.execute("SELECT * FROM briefs ORDER BY id DESC LIMIT 30")]

@@ -22,6 +22,7 @@ from studio import connectors as K
 from studio import handoff as H
 from studio import providers as P
 from studio import production
+from studio.library import Library
 from studio import secrets as S
 from studio.jobs import Manager, script_cmd
 
@@ -39,6 +40,7 @@ class App:
     def __init__(self, workspace, lanes=None):
         C.load_config(os.path.join(workspace, "pixelverse.toml"))
         self.workspace = workspace
+        self.library = Library(workspace)
         self.token = pysecrets.token_urlsafe(24)
         self.jobs = Manager(os.path.join(workspace, ".pv"), lanes)
         self._conn = (0, None)
@@ -261,6 +263,17 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _get(self, path, q):
+            if path == "/api/briefs":
+                return self._send(200, production.briefs(app.workspace))
+            if path == "/api/library":
+                return self._send(200, app.library.page(q.get("source", ["bridge"])[0],
+                    q.get("search", [""])[0], int(q.get("offset", [0])[0])))
+            if path == "/api/thumbnail":
+                image = app.library.lookup(q["id"][0], "bridge")
+                if image.stat().st_size > 8_000_000:
+                    raise PVError("Preview too large")
+                return self._send(200, image.read_bytes(), mimetypes.guess_type(image)[0],
+                                  {"X-Content-Type-Options": "nosniff"})
             if path == "/api/production":
                 return self._send(200, production.board(app.workspace, app.shots()))
             if path == "/api/overview":
@@ -341,6 +354,12 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _post(self, path, d):
+            if path == "/api/library/scan":
+                app.library.scan(d["source"])
+                return self._send(202, {"ok": True})
+            if path == "/api/library/proxy":
+                media = app.library.proxy(d["id"])
+                return self._send(200, media.read_bytes(), "video/mp4")
             if path == "/api/production":
                 production.save(app.workspace, d, app.shots())
                 return self._send(200, {"ok": True})

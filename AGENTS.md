@@ -2,7 +2,10 @@
 
 For each published version, bump AppVer in installer/PixelVerseStudio.iss,
 update docs/APP_STATUS.md and run the Studio suite and
-`python -m unittest discover -s tests -p test_download.py`.
+`python -m unittest discover -s tests -p "test_[dl]*.py"`.
+The standalone Studio suite runs separately. Before long steps and after
+milestones save the current revision, remaining tasks and test evidence in
+the local project checkpoint. Keep workstation paths and private logs out of Git.
 Publish an immutable vMAJOR.MINOR.PATCH tag on GitHub, using a prerelease
 suffix for unfinished work. Never force-push or move old release tags.
 Keep private footage, credentials and production databases out of Git.

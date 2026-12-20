@@ -45,15 +45,17 @@ let CUR = null, TIMER = null, SIG = "";
 const keep = {};                                    // persistent nodes (videos, forms) so redraws never interrupt playback or typing
 function persistent(key, make) { return keep[key] || (keep[key] = make()); }
 function route() {
-  const [, name = "dashboard", arg] = location.hash.split("/");
+  const [, name = "home", arg] = location.hash.split("/");
   return { name, arg: arg && decodeURIComponent(arg) };
 }
 function go(hash) { location.hash = hash; }
 async function render(force) {
   const r = route();
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name || (a.dataset.r === "dashboard" && ["shot", "variants"].includes(r.name))));
-  const fn = VIEWS[r.name] || VIEWS.dashboard;
+  $("#section").textContent = r.arg || ({home:"Workspace", dashboard:"Shots", library:"Asset library"})[r.name] || r.name;
+  const fn = VIEWS[r.name] || VIEWS.home;
   const data = await fn.load(r.arg).catch(e => ({ __err: e.message }));
+  if (r.name !== route().name || r.arg !== route().arg) return;
   const sig = r.name + "|" + r.arg + "|" + JSON.stringify(data, (k, v) => (k === "events" || k === "now") ? undefined : v);
   if (!force && sig === SIG) return;
   SIG = sig;
@@ -67,12 +69,14 @@ async function refreshChrome() {
     const o = await api("/api/overview");
     $("#ws").textContent = o.workspace; const q = o.jobs.queued + o.jobs.running; $("#qcount").textContent = q || "";
     CUR = o;
+    $("#active").textContent = q ? q + " active jobs" : "Queue idle";
+    $("#recent").replaceChildren(...o.shots.slice(-5).reverse().map(s =>
+      h("a", {href:"#/shot/" + encodeURIComponent(s.shot)}, s.shot, h("small", {class:"dim"}, s.latest))));
   } catch (e) { $("#ws").textContent = "disconnected"; }
 }
 window.addEventListener("hashchange", () => { SIG = ""; render(true); });
-$("#newwin").onclick = () => { const url = location.origin + "/" + location.search + location.hash; if (window.pywebview && window.pywebview.api && window.pywebview.api.open_window) window.pywebview.api.open_window(location.hash || "#/dashboard"); else window.open(url, "_blank", "width=1280,height=860"); };
+$("#newwin").onclick = () => { const url = location.origin + "/" + location.search + location.hash; if (window.pywebview && window.pywebview.api && window.pywebview.api.open_window) window.pywebview.api.open_window(location.hash || "#/home"); else window.open(url, "_blank", "width=1280,height=860"); };
 async function tick() { await refreshChrome(); await render(false); }
-tick(); TIMER = setInterval(tick, 3000);
 
 const VIEWS = {};
 
@@ -465,5 +469,131 @@ VIEWS.handoff = {
   }
 };
 
-// First start with no page chosen: open the setup list if the tools are not ready yet.
-(async () => { try { if (!location.hash) { const c = await api("/api/connectors"); if (!c.python_env.ok || !c.blender.ok || !c.ffmpeg.ok) go("#/setup"); } } catch (e) {} })();
+$("#newshot").onclick = newShotDialog;
+$("#toggle").onclick = () => {
+  const hidden = $("#shell").classList.toggle("closed");
+  $("#toggle").setAttribute("aria-expanded", String(!hidden));
+};
+
+function uiButton(text, onclick, cls = "") {
+  return h("button", {class: cls, onclick: () => guard(onclick)}, text);
+}
+function choice(label, values) {
+  return h("select", {"aria-label":label, title:label}, values.map(value => h("option", {value}, value)));
+}
+VIEWS.home = {
+  load: () => api("/api/briefs"),
+  draw(v, briefs) {
+    const draft = persistent("brief", () => h("textarea", {rows:4, maxlength:5000,
+      placeholder:"Describe your shot. What should change, and what must stay exactly as filmed?",
+      "aria-label":"Shot brief"}));
+    const workflow = persistent("route", () => choice("Workflow", ["Live action","3D render","Hybrid"]));
+    const budget = persistent("budget", () => choice("Budget preference", ["Offline","Economy","Balanced","Quality"]));
+    const save = uiButton("Save brief ↑", async () => {
+      const body = draft.value.trim();
+      if (!body) return draft.focus();
+      save.disabled = true;
+      try {
+        await api("/api/production", {action:"brief", body, route:workflow.value, budget:budget.value});
+        if (draft.value.trim() === body) draft.value = "";
+        toast("Saved in this workspace");
+        await render(true);
+      } finally { save.disabled = false; }
+    }, "pri");
+    v.append(h("div", {class:"home"},
+      h("div", {class:"intro"}, h("h1", {}, "What are we working on?"),
+        h("p",{class:"dim"},"Plan a shot, find an asset or pick up a review.")),
+      h("div", {class:"composer"}, draft, h("div", {class:"row"}, workflow, budget, h("span",{class:"grow"}), save)),
+      h("p",{class:"hint"},"Briefs stay local. Saving a brief doesn’t run a model or spend credits."),
+      h("div", {class:"row shortcuts"},
+        uiButton("Create shot", newShotDialog), uiButton("Browse library", () => go("#/library")),
+        uiButton("Review shots", () => go("#/dashboard")), uiButton("Check setup", () => go("#/setup"))),
+      h("h2", {}, "Saved briefs"),
+      briefs.length ? briefs.map(b => h("details", {class:"brief"},
+        h("summary", {}, b.body.split("\n")[0].slice(0,80)),
+        h("p",{class:"dim"}, b.route + " · " + b.budget + " · " + new Date(b.recorded).toLocaleString()),
+        h("p", {style:"white-space:pre-wrap"}, b.body),
+        uiButton("Use as draft", () => {
+          if (draft.value.trim() && !confirm("Replace the current draft?")) return;
+          draft.value=b.body; workflow.value=b.route; budget.value=b.budget; draft.focus();
+        }))) : h("p",{class:"dim"},"Your latest 30 briefs will appear here.")));
+  }
+};
+
+const library = {source:"bridge", search:"", offset:0, selected:new Set()};
+async function playProxy(item, button) {
+  button.disabled = true;
+  button.textContent = "Preparing…";
+  try {
+    const res = await fetch("/api/library/proxy", {method:"POST",
+      headers:{"X-PV-Token":T,"Content-Type":"application/json"},body:JSON.stringify({id:item.id})});
+    if (!res.ok) throw new Error((await res.json()).error);
+    const url = URL.createObjectURL(await res.blob());
+    const video = h("video", {controls:true, autoplay:true, muted:true, src:url, class:"full"});
+    modal(item.name, h("div", {}, video, h("p",{class:"dim"},"Silent preview · first 10 seconds at most")),
+      [{label:"Close",fn:()=>{video.pause(); URL.revokeObjectURL(url);}}]);
+  } finally {button.disabled=false; button.textContent="Play preview";}
+}
+VIEWS.library = {
+  load: () => api("/api/library?" + new URLSearchParams({source:library.source,search:library.search,offset:library.offset})),
+  draw(v, data) {
+    const bridge = data.source === "bridge";
+    const load = (source, offset=0, search=library.search) => {
+      Object.assign(library,{source,search,offset}); return render(true);
+    };
+    const search = h("input", {type:"search", value:library.search, placeholder:"Search indexed paths", "aria-label":"Search indexed paths"});
+    const find = () => load(data.source,0,search.value);
+    search.onkeydown = e => {if(e.key==="Enter") find();};
+    const scan = uiButton(data.busy ? "Indexing…" : "Refresh index", async () => {
+      await api("/api/library/scan",{source:data.source});
+      await load(data.source);
+    });
+    scan.disabled = data.busy || !data.available;
+    const copy = uiButton("Copy folders", async () => {
+      const paths = Array.from(library.selected);
+      if (!paths.length) return;
+      if (paths.some(p=>p.includes(";"))) throw new Error("The plugin splits paths on semicolons. Rename via the asset owner first.");
+      const lines = paths.join("\n");
+      try { await navigator.clipboard.writeText(lines); toast("Paste into the GunaVFX Blender importer"); }
+      catch { modal("Copy folders for Blender", h("textarea", {class:"full",rows:8,readonly:true,value:lines})); }
+    },"pri");
+    const update = () => { copy.textContent="Copy folders (" + library.selected.size + ")"; copy.disabled=!library.selected.size; };
+    update();
+    const link = uiButton("Link folder", async () => {
+      if (!window.pywebview?.api?.link_library) return toast("Choose folders in the desktop app or configure .pv/libraries.json.");
+      if (await window.pywebview.api.link_library(data.source)) {
+        if (bridge) library.selected.clear();
+        await load(data.source,0,"");
+      }
+    });
+    v.append(h("div",{class:"row"},h("h1",{},"Asset library"),h("span",{class:"grow"}),link,scan),
+      h("p",{class:"dim"},data.roots[data.source] || "Add a folder in the workspace’s .pv/libraries.json"),
+      h("div",{class:"row"},
+        uiButton("Bridge · FBX",()=>load("bridge",0,""),bridge?"pri":""),
+        uiButton("Stock footage",()=>load("stock",0,""),bridge?"":"pri"),
+        search, uiButton("Search",find),h("span",{class:"grow"}),bridge?copy:null,
+        bridge?uiButton("Clear",()=>{library.selected.clear();return render(true);}):null),
+      h("p",{class:"dim"},data.total.toLocaleString()+" results · "+(data.available?"Source available":"Source offline")+" · "+data.message),
+      h("p",{class:"dim"},bridge?"Select folders, then paste the batch into your Blender importer.":"Previews are created on demand. Original clips stay untouched."));
+    if (!data.items.length) v.append(h("div",{class:"empty"},library.search?"No matches. Try another search.":"Refresh the index to discover local assets."));
+    v.append(h("div",{class:"assets"},data.items.map(item=>{
+      const box=h("input",{type:"checkbox",checked:library.selected.has(item.path),onchange:()=>{
+        if (box.checked) library.selected.add(item.path); else library.selected.delete(item.path); update();
+      }});
+      const play=uiButton("Play preview",()=>playProxy(item,play));
+      const picture=bridge && item.preview && data.available ?
+        h("img",{loading:"lazy",class:"assetPic",alt:"",src:"/api/thumbnail?id="+item.id+"&t="+encodeURIComponent(T),
+          onerror:e=>{e.target.hidden=true;}}) : null;
+      return h("div",{class:"card asset",title:item.path}, picture,
+        h("small",{class:"dim"},item.category || data.source),
+        bridge?h("label",{class:"row"},box,item.name):h("strong",{},item.name),
+        bridge?null:play);
+    })));
+    const prev=uiButton("Previous",()=>load(data.source,data.offset-data.pageSize));
+    const next=uiButton("Next",()=>load(data.source,data.offset+data.pageSize));
+    prev.disabled=!data.offset; next.disabled=data.offset+data.pageSize>=data.total;
+    v.append(h("div",{class:"row"},prev,String(Math.floor(data.offset/data.pageSize)+1),next),
+      h("p",{class:"dim"},"Drive reference · "+(data.roots.drive || "Unlinked")+" · No Studio uploads"));
+  }
+};
+tick(); TIMER = setInterval(tick, 3000);

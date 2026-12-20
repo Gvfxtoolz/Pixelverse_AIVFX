@@ -1,5 +1,21 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## 0.2.0-alpha.2 • Local studio workspace
+
+Before changes the Studio suite passed 69/69. After changes it passed
+73/73, including protected catalog access and brief storage. Focused unittest
+discovery passed 7/7, including a generated MOV to H.264 proxy, cache reuse,
+source preservation, index rollback and linking. The UI passed node --check.
+See ENT_HANDOFF.md for pending Windows interaction and installed-build checks.
+
+The new home page records local briefs and preferences only. It never dispatches
+a model. Choose Setup manually in the sidebar. The desktop picker links folders.
+The library indexes FBX folders and supported video containers by name and path.
+It does not organize originals, proxy entire sequences, tag with AI, run Blender,
+scan cloud placeholders or upload to Drive. Drive is a local config reference.
+The stock preview is a silent, display-only, up-to-ten-second clip. Test large
+catalog performance separately. No real library scan or paid model was run.
+
 ## 0.2.0-alpha.1 • Production Hub
 
 Open Production and select Set up project to name the current workspace.

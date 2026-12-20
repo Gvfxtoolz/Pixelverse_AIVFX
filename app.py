@@ -54,8 +54,17 @@ def ensure_workspace(ws):
 
 class Bridge:
     """Methods the interface can call from JavaScript (native file picker, extra windows)."""
-    def __init__(self, base):
+    def __init__(self, base, library):
         self.base = base
+        self._library = library
+
+    def link_library(self, source):
+        import webview
+        window = webview.active_window() or webview.windows[0]
+        folder = window.create_file_dialog(webview.FOLDER_DIALOG)
+        if folder:
+            self._library.link(source, folder[0])
+        return bool(folder)
 
     def pick_file(self, kind):
         import webview
@@ -99,8 +108,8 @@ def main():
             use_native = False
             print("pywebview is not installed: opening your browser instead (pip install pywebview for a native window)")
     if use_native:
-        api = Bridge(base + "?t=" + app.token)
-        webview.create_window("PixelVerse Studio", url + "#/dashboard", js_api=api, width=1360, height=880, min_size=(980, 640))
+        api = Bridge(base + "?t=" + app.token, app.library)
+        webview.create_window("PixelVerse Studio", url + "#/home", js_api=api, width=1360, height=880, min_size=(980, 640))
         webview.start()
     else:
         import webbrowser
