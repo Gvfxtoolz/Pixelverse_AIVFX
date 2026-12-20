@@ -238,8 +238,12 @@ VIEWS.settings = {
 const SV = { ver: null, prev: null };
 const GROUPS = ["timing", "lights", "geometry", "materials", "render", "camera"];
 VIEWS.shot = {
-  async load(shot) { const [S, jobs] = await Promise.all([api("/api/shots/" + encodeURIComponent(shot)), api("/api/jobs")]); return { S, jobs: jobs.filter(j => j.shot === shot).slice(0, 12) }; },
-  draw(v, { S, jobs }, shot) {
+  async load(shot) {
+    const key = encodeURIComponent(shot);
+    const [S, jobs, plans] = await Promise.all([api("/api/shots/" + key), api("/api/jobs"), api("/api/plans?shot=" + key)]);
+    return { S, plans, jobs: jobs.filter(j => j.shot === shot).slice(0, 12) };
+  },
+  draw(v, { S, jobs, plans }, shot) {
     const vs = S.versions; if (!vs.length) { v.append(h("div", { class: "empty" }, "No versions")); return; }
     if (!SV.ver || !vs.find(x => x.version === SV.ver) || SV.shot !== shot) { SV.ver = vs[vs.length - 1].version; SV.shot = shot; }
     const i = vs.findIndex(x => x.version === SV.ver), V = vs[i], g = V.gates, prevs = vs.slice(0, i);
@@ -252,6 +256,9 @@ VIEWS.shot = {
       h("div", { class: "row" }, h("select", { onchange: e => { SV.ver = e.target.value; SIG = ""; render(true); } }, ...vs.map(x => h("option", { value: x.version, selected: x.version === SV.ver }, x.version))),
         prevs.length ? h("select", { title: "compare with", onchange: e => { SV.prev = e.target.value; SIG = ""; render(true); } }, h("option", { value: "" }, "no comparison"), ...prevs.map(p => h("option", { value: p.version, selected: p.version === SV.prev }, "vs " + p.version))) : null,
         h("button", { onclick: () => guard(async () => { await api("/api/revise", { shot, from: SV.ver }); toast("Creating the next version ..."); }) }, "New revision"), h("button", { onclick: () => go("#/variants/" + shot) }, "AI look variants"), h("button", { onclick: () => go("#/handoff/" + shot) }, "Hand-off"))));
+    const matching = plans.filter(p => p.version === V.version);
+    if (matching.length) v.append(planCard(matching, i === vs.length - 1));
+    else if (i === vs.length - 1) v.append(h("p", {class:"dim"}, "No plan linked to this revision. ", uiButton("Choose a brief", () => go("#/home"))));
     if (V.warnings && V.warnings.length) v.append(h("div", { class: "warnbox" }, h("b", {}, "Import warnings"), ...V.warnings.map(w => h("div", {}, w))));
     if (active.length) v.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "row" }, h("b", {}, "Running now"), ...active.map(j => h("span", {}, badge(j.status), " ", j.title)), h("a", { href: "#/queue" }, "open queue"))));
 
@@ -326,7 +333,8 @@ VIEWS.variants = {
       const by = h("input", { type: "text", id: "v-by", class: "full", placeholder: "your name" });
       return { prov, prompt, seeds, str, ref, by };
     });
-    cfg.prov.innerHTML = ""; P.forEach(p => cfg.prov.append(h("option", { value: p.id }, (p.local ? "Local · " : "Cloud · ") + p.name)));
+    const selectedProvider = cfg.prov.value;
+    cfg.prov.innerHTML = ""; P.forEach(p => cfg.prov.append(h("option", { value: p.id, selected:p.id === selectedProvider }, (p.local ? "Local · " : "Cloud · ") + p.name)));
     const parse = s => s.split(/[,\s]+/).filter(Boolean);
     const generate = () => guard(async () => {
       const p = P.find(x => x.id === cfg.prov.value), seeds = parse(cfg.seeds.value).map(Number), strs = parse(cfg.str.value).map(Number);
@@ -513,6 +521,7 @@ VIEWS.home = {
         h("summary", {}, b.body.split("\n")[0].slice(0,80)),
         h("p",{class:"dim"}, b.route + " · " + b.budget + " · " + new Date(b.recorded).toLocaleString()),
         h("p", {style:"white-space:pre-wrap"}, b.body),
+        uiButton("Plan a shot", () => chooseShot(b), "pri"), " ",
         uiButton("Use as draft", () => {
           if (draft.value.trim() && !confirm("Replace the current draft?")) return;
           draft.value=b.body; workflow.value=b.route; budget.value=b.budget; draft.focus();
@@ -596,4 +605,73 @@ VIEWS.library = {
       h("p",{class:"dim"},"Drive reference · "+(data.roots.drive || "Unlinked")+" · No Studio uploads"));
   }
 };
+
+async function chooseShot(brief) {
+  const board = await api("/api/production");
+  if (!board.project || !board.shots.length) {
+    modal("Plan a shot", h("p",{}, !board.project ? "Set up this project in Production, then return to your saved brief." : "Create a shot first, then return to this saved brief."),
+      [{label:"Cancel"}, {label:"Open production",cls:"pri",fn:()=>go("#/production")}]);
+    return;
+  }
+  const list = choice("Shot", board.shots.map(s => s.shot + " · " + s.latest));
+  modal("Choose a shot", h("div",{},h("p",{class:"dim"},"The plan applies only to this revision."), list),
+    [{label:"Cancel"}, {label:"Continue",cls:"pri",fn:async()=>{
+      const s = board.shots[list.selectedIndex];
+      const plans = await api("/api/plans?shot=" + encodeURIComponent(s.shot));
+      const prior = plans.find(p => p.version === s.latest);
+      editPlan(brief, s.shot, s.latest, prior, s.assignment?.artist);
+      return false;
+    }}]);
+}
+
+function editPlan(brief, shot, version, prior, assigned) {
+  const current = prior?.brief_id === brief.id ? prior : null;
+  const artist = h("input",{class:"full",maxlength:80,value:assigned || current?.artist || ""});
+  const protectedText = h("textarea",{rows:3,maxlength:1200,value:current?.protected || "",
+    placeholder:"Keep the original actor, window sign and camera move…"});
+  const taskList = h("div",{});
+  function addTask(label="",done=false) {
+    const input = h("input",{type:"text",class:"grow",value:label,maxlength:180,"aria-label":"Task"});
+    const ticked = h("input",{type:"checkbox",checked:done,"aria-label":"Completed"});
+    const row = h("div",{class:"row",style:"margin:6px 0"},ticked,input,
+      uiButton("Remove",()=>row.remove()));
+    taskList.append(row);
+  }
+  const steps = ["Review source, timing and color settings"];
+  if (brief.route !== "3D render") steps.push("Check tracking and foreground mattes");
+  if (brief.route !== "Live action") steps.push("Stage assets and check 3D layout");
+  steps.push("Compare the hero frame against protected elements","Review motion and composite edges","Check delivery requirements");
+  if (current) current.tasks.forEach(t => addTask(t.label,t.done));
+  else steps.forEach(t=>addTask(t));
+  const body = h("div",{},
+    h("p",{},brief.body),
+    h("p",{class:"dim"},brief.route+" · "+brief.budget+" preference · Manual checklist only. No masking, approvals or model jobs."),
+    prior && !current ? h("p",{class:"warnbox"},"Saving starts a new plan. The previous plan remains in history.") : null,
+    h("label",{},"Artist",artist), h("label",{},"Protected elements",protectedText),
+    h("h3",{},"Tasks"), taskList, uiButton("+ Task",()=>addTask()));
+  modal(shot+" · "+version, body,[{label:"Cancel"},{label:"Save plan",cls:"pri",fn:async()=>{
+    const tasks = Array.from(taskList.children,row=>({label:row.children[1].value,done:row.children[0].checked}));
+    try {
+      await api("/api/production",{action:"plan",brief_id:brief.id,previous:prior?.id ?? null,
+        shot,version,artist:artist.value,protected:protectedText.value,tasks});
+    } catch(e) {toast(e.message,true);return false;}
+    SV.shot=shot; SV.ver=version;
+    if (location.hash === "#/shot/"+shot) await render(true);
+    else go("#/shot/"+shot);
+  }}]);
+}
+
+function planCard(history, editable) {
+  const p = history[0];
+  const summary = r => h("div",{style:"white-space:pre-wrap;overflow-wrap:anywhere"},
+    h("p",{},r.body), h("p",{},h("b",{},"Protect · "),r.protected),
+    h("ol",{},r.tasks.map(t=>h("li",{},t.done?"✓ ":"○ ",t.label))));
+  return h("section",{class:"card",style:"margin-bottom:14px"},
+    h("div",{class:"row sp"},h("strong",{},"Shot plan · "+p.tasks.filter(t=>t.done).length+"/"+p.tasks.length+" tasks"),
+      h("span",{class:"dim"},p.artist+" · "+p.route+" · "+p.budget+" preference"),
+      editable ? uiButton("Update tasks",()=>editPlan({id:p.brief_id,body:p.body,route:p.route,budget:p.budget},p.shot,p.version,p)) : null),
+    h("details",{},h("summary",{},"Brief and history ("+history.length+")"),summary(p),
+      history.slice(1).map(r=>h("details",{},h("summary",{},r.artist+" · "+new Date(r.recorded).toLocaleString()),summary(r)))));
+}
+
 tick(); TIMER = setInterval(tick, 3000);

@@ -1,6 +1,6 @@
 ; Inno Setup 6 script. Build with:  iscc installer\PixelVerseStudio.iss   (after pyinstaller)
 #define AppName "PixelVerse Studio"
-#define AppVer  "0.2.0-alpha.2"
+#define AppVer  "0.2.0-alpha.3"
 [Setup]
 AppId={{6F0B6A6E-6C5B-4B2D-9E55-0C1A5D3A7A11}
 AppName={#AppName}

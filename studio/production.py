@@ -1,5 +1,6 @@
 """One production per workspace. Shot files remain authoritative for review."""
 import datetime
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -16,6 +17,11 @@ def connect(workspace):
         CREATE TABLE IF NOT EXISTS briefs (
             id INTEGER PRIMARY KEY, recorded TEXT NOT NULL, body TEXT NOT NULL,
             route TEXT NOT NULL, budget TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS shot_plans (
+            id INTEGER PRIMARY KEY, recorded TEXT NOT NULL, brief_id INTEGER NOT NULL,
+            shot TEXT NOT NULL, version TEXT NOT NULL, protected TEXT NOT NULL,
+            tasks TEXT NOT NULL, artist TEXT NOT NULL, FOREIGN KEY(brief_id) REFERENCES briefs(id));
+        CREATE INDEX IF NOT EXISTS plans_by_shot ON shot_plans(shot,version,id);
         CREATE TABLE IF NOT EXISTS project (
             id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL, code TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS activity (
@@ -46,12 +52,15 @@ def save(workspace, data, shots):
             db.execute("INSERT OR REPLACE INTO project VALUES(1,?,?)",
                        (field(data, "name", 100), field(data, "code", 24)))
             return
-        if data.get("action") != "log" or not db.execute("SELECT id FROM project").fetchone():
+        if data.get("action") not in ("log", "plan") or not db.execute("SELECT id FROM project").fetchone():
             raise C.PVError("Set up the project first")
         shot = field(data, "shot", 24)
         version = field(data, "version", 32)
         if not any(s["shot"] == shot and s["latest"] == version for s in shots):
             raise C.PVError("Shot or revision changed. Refresh the production board.")
+        if data["action"] == "plan":
+            save_plan(db, data, shot, version)
+            return
         due = field(data, "due", 10, False)
         if due:
             due = datetime.date.fromisoformat(due).isoformat()
@@ -76,3 +85,31 @@ def board(workspace, shots):
 def briefs(workspace):
     with closing(connect(workspace)) as db:
         return [dict(r) for r in db.execute("SELECT * FROM briefs ORDER BY id DESC LIMIT 30")]
+
+
+def save_plan(db, data, shot, version):
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list) or not 1 <= len(tasks) <= 40:
+        raise C.PVError("Enter between 1 and 40 tasks")
+    clean = []
+    for task in tasks:
+        if not isinstance(task, dict) or type(task.get("done")) is not bool:
+            raise C.PVError("Each task needs a label and a completion flag")
+        clean.append(dict(label=field(task, "label", 180), done=task["done"]))
+    brief = data.get("brief_id")
+    if type(brief) is not int or not db.execute("SELECT 1 FROM briefs WHERE id=?", (brief,)).fetchone():
+        raise C.PVError("Choose a saved brief")
+    db.execute("BEGIN IMMEDIATE")
+    current = db.execute("SELECT max(id) FROM shot_plans WHERE shot=? AND version=?", (shot, version)).fetchone()[0]
+    if current != data.get("previous"):
+        raise C.PVError("Plan updated elsewhere. Reopen it before saving.")
+    db.execute("""INSERT INTO shot_plans(recorded,brief_id,shot,version,protected,tasks,artist)
+                 VALUES(?,?,?,?,?,?,?)""", (C.now(), brief, shot, version, field(data, "protected", 1200),
+                 json.dumps(clean), field(data, "artist", 80)))
+
+
+def plans(workspace, shot):
+    with closing(connect(workspace)) as db:
+        rows = db.execute("""SELECT p.*, b.body, b.route, b.budget FROM shot_plans p
+            JOIN briefs b ON b.id=p.brief_id WHERE p.shot=? ORDER BY p.id DESC""", (shot,))
+        return [dict(r, tasks=json.loads(r["tasks"])) for r in rows]

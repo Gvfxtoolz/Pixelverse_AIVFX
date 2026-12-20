@@ -92,6 +92,20 @@ check("arbitrary scan path refused", call("/api/library/scan", {"source": ws})[0
 check("local brief saved", call(hub, {"action":"brief", "body":"Protect signs", "route":"Hybrid", "budget":"Offline"})[0] == 200
       and call("/api/briefs")[1][0]["body"] == "Protect signs")
 check("project saved", call(hub, {"action": "project", "name": "Example", "code": "EX"})[0] == 200)
+plan = dict(action="plan", brief_id=call("/api/briefs")[1][0]["id"], shot="T1",
+            version="v001", artist="Tester", protected="Window sign",
+            tasks=[{"label":"Check text", "done":False}])
+check("plan requires protected elements", call(hub, dict(plan, protected=""))[0] == 400)
+check("invalid task flag rejected", call(hub, dict(plan, tasks=[{"label":"Review", "done":"yes"}]))[0] == 400)
+check("plan linked to shot revision", call(hub, plan)[0] == 200)
+check("stale plan cannot overwrite", call(hub, plan)[0] == 400)
+plans_url = "/api/plans?shot=T1"
+first = call(plans_url)[1][0]
+check("plan completion recorded", call(hub, dict(plan, previous=first["id"], tasks=[{"label":"Check text","done":True}]))[0] == 200)
+history = call(plans_url)[1]
+check("original plan preserved", len(history) == 2 and history[0]["tasks"][0]["done"]
+      and not history[1]["tasks"][0]["done"] and history[0]["body"] == "Protect signs")
+check("plans isolated by shot", call("/api/plans?shot=T2")[1] == [])
 entry = {"action": "log", "shot": "T1", "version": "v001", "sequence": "SQ01",
          "artist": "Artist", "task": "Layout", "due": "2027-03-01", "note": "First pass"}
 check("reject stale revision", call(hub, dict(entry, version="v009"))[0] == 400)

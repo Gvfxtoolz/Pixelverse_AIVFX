@@ -263,6 +263,8 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _get(self, path, q):
+            if path == "/api/plans":
+                return self._send(200, production.plans(app.workspace, app.shot(q["shot"][0])))
             if path == "/api/briefs":
                 return self._send(200, production.briefs(app.workspace))
             if path == "/api/library":

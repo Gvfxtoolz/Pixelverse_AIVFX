@@ -1,5 +1,19 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## 0.2.0-alpha.3 • Revision plans
+
+Workspace → saved brief → Plan a shot creates a manual department checklist
+against the latest revision of an existing shot. Capture protected elements
+and artist instructions. Updates retain history and reject stale plan edits.
+Completing tasks neither grants approval nor creates protection masks.
+Budget labels are preferences only. The AI variants selector now retains
+the chosen provider during redraws. No premium accounts were connected.
+
+The prior baseline passed 73/73. This revision passed 80/80 Studio checks,
+seven focused unittest checks, node --check and offline view contracts
+(node tests/test_views.cjs). These are developer checks. Interactive testing
+and installed-build verification belong to EnT.
+
 ## 0.2.0-alpha.2 • Local studio workspace
 
 Before changes the Studio suite passed 69/69. After changes it passed

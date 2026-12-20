@@ -1,4 +1,4 @@
-# Windows acceptance • v0.2.0-alpha.2
+# Windows acceptance • v0.2.0-alpha.3
 
 For the EnT operator when assigned. Use a separate test workspace. Verify the
 tag, build run revision and sidebar version first. Leave other installations
@@ -21,5 +21,10 @@ Stop and report any failure. Do not edit code or issue production approvals.
 5. In the same disposable project confirm shot creation, project naming,
    assignments, work logs, review gates and queue visibility. Use synthetic
    inputs only. No paid calls, installer replacement or approval actions.
-6. Report findings to the user with file evidence. Roll back with the older
+6. From the saved brief select Plan a shot. Select the test shot, enter an
+   artist and protected sign, change a task and save. Expect the same shot
+   revision and a history entry. Mark one task complete and verify both
+   snapshots after restart. Approval gates must remain unchanged. Check that
+   the variants selector retains its provider after a redraw without running it.
+7. Report findings to the user with file evidence. Roll back with the older
    portable build and a separate workspace backup, never a database downgrade.
