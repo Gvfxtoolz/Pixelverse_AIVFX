@@ -119,11 +119,15 @@ def write_report(book, db, shots):
         raise C.PVError("Set up the project before exporting")
     latest = {r["shot"]: dict(r) for r in db.execute(
         "SELECT * FROM activity WHERE id IN (SELECT MAX(id) FROM activity GROUP BY shot)")}
+    setup = db.execute("SELECT options FROM project_setups ORDER BY id DESC LIMIT 1").fetchone()
+    options = json.loads(setup[0]) if setup else {}
     sheet("Overview", ["Project", "Value"], [30, 62], [
         ("Name", project["name"]), ("Code", project["code"]), ("Generated", C.now()),
         ("Shots", len(shots)), ("Unassigned", sum(s["shot"] not in latest for s in shots)),
         ("Released for final", sum(bool(s["released"]) for s in shots)),
         ("Artist updates", db.execute("SELECT count(*) FROM activity").fetchone()[0]),
+        ("Client", options.get("client")), ("Supervisor", options.get("supervisor")),
+        ("Folder template", options.get("template")),
         ("Scope", "Shot status at export. Plan tasks include historical revisions.")])
 
     def shot_rows():

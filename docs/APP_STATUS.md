@@ -1,5 +1,18 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## 0.2.0-alpha.5 • Project setup and folder templates
+
+The three-step wizard configures the open workspace, supports four presets
+and allows folder group selection. Existing projects default to no new folders
+until a template is chosen. Preview is checked again before creation. The
+workbook includes the latest client, supervisor and template. Existing shots
+and settings are preserved. See PRODUCTION_RECORDS.md for limitations.
+
+Windows developer suite passed 84/84 before and 89/89 after. Unittest
+discovery passed 15/15 including file conflicts, invalid paths, stale previews,
+mocked link detection, repeat setup and metadata recovery. Node syntax and
+offline view checks passed. Native UI and portable validation remain with EnT.
+
 ## 0.2.0-alpha.4 • Production records
 
 Production → Reports & backups exports five Excel sheets and creates

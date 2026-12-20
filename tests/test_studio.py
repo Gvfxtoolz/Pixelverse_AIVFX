@@ -91,7 +91,18 @@ check("empty workspace has no catalog", call("/api/library")[1]["total"] == 0)
 check("arbitrary scan path refused", call("/api/library/scan", {"source": ws})[0] == 400)
 check("local brief saved", call(hub, {"action":"brief", "body":"Protect signs", "route":"Hybrid", "budget":"Offline"})[0] == 200
       and call("/api/briefs")[1][0]["body"] == "Protect signs")
-check("project saved", call(hub, {"action": "project", "name": "Example", "code": "EX"})[0] == 200)
+setup_url = "/api/project/setup"
+check("setup requires token", call(setup_url, tok="")[0] == 401)
+setup = call(setup_url)[1]
+params = dict(action="preview", name="Example", code="EX", groups=["review"],
+              revision=setup["revision"], prior=setup["project"])
+check("setup refuses paths", call(setup_url, dict(params, groups=["../escape"]))[0] == 400)
+preview = call(setup_url, params)[1]
+check("preview leaves project folders untouched", not os.path.exists(os.path.join(ws, "06_Review")))
+check("setup needs matching preview", call(setup_url, dict(params, action="apply", signature="stale"))[0] == 400)
+check("project saved", call(setup_url, dict(params, action="apply", signature=preview["signature"]))[0] == 200)
+check("selected folder group created", os.path.isdir(os.path.join(ws, "06_Review", "Client"))
+      and not os.path.exists(os.path.join(ws, "07_Deliveries")))
 plan = dict(action="plan", brief_id=call("/api/briefs")[1][0]["id"], shot="T1",
             version="v001", artist="Tester", protected="Window sign",
             tasks=[{"label":"Check text", "done":False}])

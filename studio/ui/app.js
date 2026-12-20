@@ -80,11 +80,10 @@ async function tick() { await refreshChrome(); await render(false); }
 
 const VIEWS = {};
 
-function productionEditor(project, shot) {
-  const fields = shot ? [["sequence", "Sequence", 32], ["artist", "Artist", 80],
-    ["task", "Task", 100], ["due", "Due date (optional)", 10], ["note", "Work note (optional)", 1000]]
-    : [["name", "Project name", 100], ["code", "Project code", 24]];
-  const previous = shot ? shot.assignment : project;
+function productionEditor(shot) {
+  const fields = [["sequence", "Sequence", 32], ["artist", "Artist", 80],
+    ["task", "Task", 100], ["due", "Due date (optional)", 10], ["note", "Work note (optional)", 1000]];
+  const previous = shot.assignment;
   const controls = {};
   const body = h("div", {}, fields.map(([key, label, max]) => {
     const input = h(key === "note" ? "textarea" : "input", { class: "full", maxlength: max,
@@ -93,13 +92,13 @@ function productionEditor(project, shot) {
     return h("label", {}, label, input);
   }));
   let pending = false;
-  modal(shot ? shot.shot + " · " + shot.latest : "Project details", body, [
-    { label: "Cancel" }, { label: shot ? "Add log entry" : "Save project", cls: "pri", fn: async () => {
+  modal(shot.shot + " · " + shot.latest, body, [
+    { label: "Cancel" }, { label: "Add log entry", cls: "pri", fn: async () => {
       if (pending) return false;
       pending = true;
       try {
         const data = Object.fromEntries(Object.entries(controls).map(([key, el]) => [key, el.value.trim()]));
-        await api("/api/production", { ...data, action: shot ? "log" : "project", shot: shot?.shot, version: shot?.latest });
+        await api("/api/production", { ...data, action:"log", shot:shot.shot, version:shot.latest });
         await render(true);
       } catch (e) { toast(e.message, true); return false; }
       finally { pending = false; }
@@ -158,7 +157,7 @@ VIEWS.production = {
     const button = (label, onclick) => h("button", { onclick, class: "sm" }, label);
     v.append(h("div", { class: "row sp" }, h("h1", {}, project ? project.code + " · " + project.name : "Production"),
       h("div",{class:"row"},uiButton("Reports & backups", manageRecords),
-        button(project ? "Edit project" : "Set up project", () => productionEditor(project)))));
+        uiButton(project ? "Project setup" : "Set up project", projectWizard,"pri"))));
     if (!project) {
       v.append(h("p", { class: "sub" }, "Name this workspace to start assigning its existing shots and recording artist updates."));
       return;
@@ -171,7 +170,7 @@ VIEWS.production = {
     else v.append(table(["Shot", "Sequence", "Artist", "Task", "Due", "Scene", "Look", "Update"], shots.map(s => {
       const a = s.assignment || {};
       return [button(s.shot + " · " + s.latest, () => go("#/shot/" + s.shot)), a.sequence, a.artist, a.task, a.due,
-        badge(s.scene), badge(s.look), button(s.assignment ? "Log work" : "Assign", () => productionEditor(project, s))];
+        badge(s.scene), badge(s.look), button(s.assignment ? "Log work" : "Assign", () => productionEditor(s))];
     })));
     v.append(h("h2", {}, "Artist log"));
     if (history.length) v.append(h("p", { class: "dim" }, "Latest 100 updates"), table(
@@ -557,7 +556,7 @@ VIEWS.home = {
       h("div", {class:"composer"}, draft, h("div", {class:"row"}, workflow, budget, h("span",{class:"grow"}), save)),
       h("p",{class:"hint"},"Briefs stay local. Saving a brief doesn’t run a model or spend credits."),
       h("div", {class:"row shortcuts"},
-        uiButton("Create shot", newShotDialog), uiButton("Browse library", () => go("#/library")),
+        uiButton("Project setup", projectWizard), uiButton("Create shot", newShotDialog), uiButton("Browse library", () => go("#/library")),
         uiButton("Review shots", () => go("#/dashboard")), uiButton("Check setup", () => go("#/setup"))),
       h("h2", {}, "Saved briefs"),
       briefs.length ? briefs.map(b => h("details", {class:"brief"},
@@ -715,6 +714,88 @@ function planCard(history, editable) {
       editable ? uiButton("Update tasks",()=>editPlan({id:p.brief_id,body:p.body,route:p.route,budget:p.budget},p.shot,p.version,p)) : null),
     h("details",{},h("summary",{},"Brief and history ("+history.length+")"),summary(p),
       history.slice(1).map(r=>h("details",{},h("summary",{},r.artist+" · "+new Date(r.recorded).toLocaleString()),summary(r)))));
+}
+
+
+async function projectWizard() {
+  const endpoint = "/api/project/setup";
+  const cfg = await api(endpoint);
+  const info = {...cfg.project,...cfg.options};
+  const fields = {};
+  const details = h("div",{class:"wizardFields"},
+    [["name","Project name",100],["code","Project code",24],["client","Client (optional)",100],["supervisor","Supervisor (optional)",80]]
+      .map(([key,label,max])=>{
+        fields[key]=h("input",{type:"text",class:"full",maxlength:max,value:info[key] || ""});
+        return h("label",{},label,fields[key]);
+      }));
+  const check = {};
+  const preset = choice("Folder template",[...Object.keys(cfg.presets),"Custom"]);
+  preset.value = info.template || (cfg.project ? "Existing structure" : "Personal");
+  const initial = info.groups || cfg.presets[preset.value];
+  const groups = h("div",{class:"wizardFields"}, Object.entries(cfg.groups).map(([id,title])=>{
+    check[id]=h("input",{type:"checkbox",checked:initial.includes(id),onchange:()=>{preset.value="Custom";}});
+    return h("label",{class:"row"},check[id],title);
+  }));
+  preset.onchange=()=>{
+    const keys=cfg.presets[preset.value];
+    if(keys) Object.entries(check).forEach(([id,box])=>{box.checked=keys.includes(id);});
+  };
+  const locationLine=()=>h("p",{class:"mono",style:"overflow-wrap:anywhere"},cfg.workspace);
+  const cancel={label:"Cancel"};
+  function identity() {
+    modal("1 / 3   Project details",h("div",{},
+      h("p",{class:"dim"},cfg.project?"Edit this workspace’s project. Existing shots and logs stay linked.":"Set up one project in the open workspace."),
+      locationLine(),details,
+      h("p",{class:"dim"},"Shot defaults stay in Settings. This wizard keeps existing paths and approvals.")),
+      [cancel,{label:"Choose folders →",cls:"pri",fn:()=>{
+        if (!fields.name.value.trim() || !fields.code.value.trim()) {
+          toast("Enter a project name and code.",true);return false;
+        }
+        folders();return false;
+      }}]);
+  }
+  function folders() {
+    let pending=false;
+    modal("2 / 3   Folder template",h("div",{},locationLine(),preset,groups,
+      h("p",{class:"dim"},"Choose Existing structure to save details only. Deselecting a folder never removes it.")),
+      [cancel,{label:"Back",fn:()=>{identity();return false;}},{label:"Preview →",cls:"pri",fn:async()=>{
+        if (pending) return false;
+        pending=true;
+        const payload = {revision:cfg.revision,prior:cfg.project,
+          groups:Object.keys(check).filter(k=>check[k].checked),
+          ...Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value.trim()]))};
+        try {review(payload,await api(endpoint,{...payload,action:"preview"}));}
+        catch(e){toast(e.message,true);}
+        finally{pending=false;}
+        return false;
+      }}]);
+  }
+  function review(payload,plan) {
+    let pending=false;
+    const rows=Object.entries(plan.folders);
+    const blocked=rows.some(([,a])=>a==="blocked");
+    const count=rows.filter(([,a])=>a==="create").length;
+    const actions=[cancel,{label:"Back",fn:()=>{folders();return false;}}];
+    if (!blocked) actions.push({label:count?"Save & create "+count+" folders":"Save details",cls:"pri",fn:async()=>{
+      if (pending) return false;
+      pending=true;
+      try {
+        const result=await api(endpoint,{...payload,action:"apply",signature:plan.signature});
+        toast("Project saved · "+result.created+" folders created");
+        if (route().name==="production") await render(true);
+        else go("#/production");
+      } catch(e){toast(e.message,true); return false;}
+      finally{pending=false;}
+    }});
+    modal("3 / 3   Review changes",h("div",{},
+      h("strong",{},plan.code+" · "+plan.name+" · "+plan.options.template),locationLine(),
+      blocked?h("p",{class:"warnbox"},"A file, link or unavailable path blocks setup. Go back and deselect its group."):null,
+      rows.length?h("div",{class:"folderRows"},rows.map(([path,action])=>h("div",{class:"row sp"},
+        h("span",{class:"mono"},path),badge(({create:"ready",keep:"approved",blocked:"blocked"})[action],action)))):
+        h("p",{},"No project folders will be created."),
+      h("p",{class:"dim"},"Existing files and folders will stay in place.")),actions);
+  }
+  identity();
 }
 
 tick(); TIMER = setInterval(tick, 3000);

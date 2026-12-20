@@ -24,7 +24,9 @@ const sandbox = {
   document, window:new Element("window"), location:{hash:"#/home",search:"?t=fixture"},
   sessionStorage:{setItem(){}}, URLSearchParams, setInterval(){},
   fetch:async url=>({ok:true,json:async()=>url==="/api/overview"?
-    {workspace:"fixture",shots:[],jobs:{queued:0,running:0}}:url==="/api/records"?{backups:[]}:[]})
+    {workspace:"fixture",shots:[],jobs:{queued:0,running:0}}:url==="/api/records"?{backups:[]}:
+    url==="/api/project/setup"?{project:{name:"Test",code:"TX"},workspace:"fixture",
+      presets:{"Existing structure":[]},groups:{review:"Review"}}:[]})
 };
 const code = ui("app.js");
 vm.runInNewContext(code+String.raw`
@@ -32,6 +34,7 @@ vm.runInNewContext(code+String.raw`
   globalThis.card=planCard;
   globalThis.editor=editPlan;
   globalThis.records=manageRecords;
+  globalThis.wizard=projectWizard;
 `,sandbox);
 setImmediate(async ()=>{
   assert.match(nodes["#view"].text,/Save brief/);
@@ -56,5 +59,8 @@ setImmediate(async ()=>{
   await sandbox.records();
   assert.match(nodes["#modal"].text,/Export Excel/);
   assert.match(nodes["#modal"].text,/Recover a copy/);
-  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock and records");
+  await sandbox.wizard();
+  assert.match(nodes["#modal"].text,/Project details/);
+  assert.match(nodes["#modal"].text,/fixture/);
+  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock, records and setup");
 });

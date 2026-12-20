@@ -14,6 +14,9 @@ def connect(workspace):
     db = sqlite3.connect(root / "production.sqlite3")
     db.row_factory = sqlite3.Row
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS project_setups (
+            id INTEGER PRIMARY KEY, recorded TEXT NOT NULL, name TEXT NOT NULL,
+            code TEXT NOT NULL, options TEXT NOT NULL, folders TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS briefs (
             id INTEGER PRIMARY KEY, recorded TEXT NOT NULL, body TEXT NOT NULL,
             route TEXT NOT NULL, budget TEXT NOT NULL);

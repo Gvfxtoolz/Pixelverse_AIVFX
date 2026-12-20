@@ -1,4 +1,4 @@
-# Windows acceptance • v0.2.0-alpha.4
+# Windows acceptance • v0.2.0-alpha.5
 
 For the EnT operator when assigned. Use a separate test workspace. Verify the
 tag, build run revision and sidebar version first. Leave other installations
@@ -32,5 +32,16 @@ Stop and report any failure. Do not edit code or issue production approvals.
    change the project name, then recover the earlier backup. Verify the old
    name in the separate recovered database and the new name in the active
    workspace. Expect no copied media, approval state or credential files.
-8. Report findings to the user with file evidence. Roll back with the older
+8. In a fresh disposable workspace, use Workspace → Project setup. Enter
+   a name, code, client and supervisor. Try Feature film, Commercial,
+   Personal and Existing structure. Preview first, then cancel. Verify
+   no template folders were created. Select only Review and Delivery.
+   Preview should list seven new directories in an empty workspace. Apply
+   and check the saved details after restart. Repeat the same preview and
+   expect seven kept directories. Existing structure must remove nothing.
+   Check that existing shots, approvals and Settings still match.
+9. In a second disposable workspace place a small text file named
+   07_Deliveries at its root. Preview Review plus Delivery. The conflict
+   must block Apply and preserve that file. No Review folder may appear.
+10. Report findings to the user with file evidence. Roll back with the older
    portable build and a separate workspace backup, never a database downgrade.

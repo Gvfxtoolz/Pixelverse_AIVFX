@@ -23,6 +23,7 @@ from studio import handoff as H
 from studio import providers as P
 from studio import production
 from studio import records
+from studio import projects
 from studio.library import Library
 from studio import secrets as S
 from studio.jobs import Manager, script_cmd
@@ -264,6 +265,8 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _get(self, path, q):
+            if path == "/api/project/setup":
+                return self._send(200, projects.settings(app.workspace))
             if path == "/api/plans":
                 return self._send(200, production.plans(app.workspace, app.shot(q["shot"][0])))
             if path == "/api/briefs":
@@ -357,6 +360,8 @@ def make_handler(app, port):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
         def _post(self, path, d):
+            if path == "/api/project/setup":
+                return self._send(200, projects.configure(app.workspace, d))
             if path == "/api/records":
                 action = d.get("action")
                 if action == "list":

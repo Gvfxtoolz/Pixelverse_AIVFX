@@ -1,5 +1,24 @@
 # Production records
 
+## Set up a project
+
+From Workspace or Production choose **Project setup**. This configures one
+project in the currently open workspace. Verify the displayed location before
+continuing. The name and code are labels, never filesystem paths. Choose a
+template, then adjust the groups. Existing structure selects no new folders.
+Preview shows each directory as create, keep or blocked. A file, symlink or
+unavailable path blocks the whole selection. Deselect its group or cancel.
+Changes after preview require a new preview. Creation never replaces files
+or removes directories. If disk permissions change during creation, some
+new empty folders can remain. Preview again before retrying.
+
+Template directories are for organization only. The configured shots root,
+current review state, render paths and shot defaults remain unchanged.
+Project setup history is part of the production database. Recovering that
+database does not recreate directories.
+
+## Reports and recovery
+
 Choose **Production → Reports & backups**. All output goes below the active
 workspace in Production_Records. The three actions do different jobs.
 
