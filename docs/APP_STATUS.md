@@ -1,5 +1,17 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## Windows source validation on 2026-12-20
+
+All 62 checks passed on Windows with Python 3.11.18, bpy 4.5.18,
+numpy 1.26.4, OpenEXR 3.5.5, Pillow 13.0.0 and FFmpeg.
+The suite creates synthetic guide files for its local mock provider, keeps
+the fallback credentials file in the temporary test workspace and checks
+for overlapping jobs by ID during execution. A separate Blender 4.5.12
+executable smoke test created and inspected a test scene successfully.
+This run did not exercise the installer, native window, live vendor APIs,
+real AI models or external compositing hosts. The handoff reports a successful
+Windows CI build. Earlier entries below describe previous environments.
+
 ## Ran here (Linux sandbox, no GPU, no Windows)
 * `tests/test_studio.py`: 62 of 62 checks pass. Covers: server protection (token, Host header, settings whitelist); two shots and two blockout jobs at once; gate 1 and gate 2 logic (notes block approval, a changed or deleted preview reopens the gate, EXR preview refused before approval); look variants with per-variant approval; cloud consent, upload manifest (only guide videos), key sent as bearer and never echoed, three variants running side by side, against a **local mock** cloud service; After Effects script and Nuke script generation (Nuke script is valid Python).
 * DCC import round trip: the test scene exported as USD, Alembic and FBX and re-imported; camera position at frames 1/24/48, lens and fps identical; 13 meshes in each.

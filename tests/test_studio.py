@@ -34,6 +34,7 @@ def check(name, cond, detail=""):
 
 
 ws = tempfile.mkdtemp(prefix="pv_ws_")
+os.environ["APPDATA"] = ws  # Keep the mock provider's file store in the test workspace.
 shutil.copy(os.path.join(ROOT, "pixelverse.toml"), ws)
 app, srv, url = SV.start(ws, lanes={"blender": 2, "cloud": 3})
 base, token = url.split("?t=")
@@ -55,13 +56,18 @@ def call(path, body=None, tok=token, host=None):
             return e.code, {}
 
 
-def wait_jobs(ids, timeout=600):
+def wait_jobs(ids, timeout=600, overlap_check=None):
+    overlapped = False
     t0 = time.time()
     while time.time() - t0 < timeout:
         js = {j["id"]: j for j in call("/api/jobs")[1]}
+        if overlap_check:
+            overlapped |= all(js[i]["status"] == "running" for i in ids)
         if all(js[i]["status"] in ("done", "failed", "cancelled") for i in ids):
+            if overlap_check:
+                check(overlap_check, overlapped, ids)
             return [js[i] for i in ids]
-        time.sleep(1)
+        time.sleep(0.1 if overlap_check and not overlapped else 1)
     raise SystemExit("timeout waiting for jobs")
 
 
@@ -80,10 +86,7 @@ check("both shots created", all(j["status"] == "done" for j in r), [j["status"] 
 check("shot name validated", call("/api/shot/create", {"shot": "../x", "route": "B"})[0] == 400)
 b1 = call("/api/run", {"shot": "T1", "action": "blockout"})[1]["job"]
 b2 = call("/api/run", {"shot": "T2", "action": "blockout"})[1]["job"]
-time.sleep(4)
-running = [j for j in call("/api/jobs")[1] if j["status"] == "running"]
-check("two blockouts run at the same time", len(running) == 2, [j["title"] for j in running])
-r = wait_jobs([b1, b2])
+r = wait_jobs([b1, b2], overlap_check="two blockouts run at the same time")
 check("both blockouts finished", all(j["status"] == "done" for j in r), [j["status"] for j in r])
 st1 = call("/api/shots/T1")[1]["versions"][0]["gates"]
 check("gate 1 awaiting review after blockout", st1["scene"]["state"] == "awaiting_review", st1["scene"])
@@ -134,19 +137,20 @@ prov = {"type": "cloud_http", "name": "Mock cloud", "base_url": mock, "auth": {"
 check("save provider + key", call("/api/provider/save", {"id": "mockcloud", "definition": prov, "key": "sk-test-123"})[0] == 200)
 pl = {p["id"]: p for p in call("/api/providers")[1]}
 check("provider listed as cloud, key present, key not echoed", pl["mockcloud"]["uploads_leave_machine"] and pl["mockcloud"]["has_key"] and "sk-test" not in json.dumps(pl))
-gsrc = os.path.join(ROOT, "shots", "SH010", "v001", "guides_sample")
 gdst = os.path.join(ws, "shots", "T1", "v001", "guides_preview")
-shutil.copytree(gsrc, gdst)
+# The mock checks upload selection, not guide content. Use the synthetic clip above.
+os.makedirs(gdst)
+with open(os.path.join(gdst, "guides.json"), "w", encoding="utf-8") as f:
+    json.dump({"frames_in": 5}, f)
+for name in ("guide_depth.mp4", "guide_mask.mp4", "guide_beauty.mp4"):
+    shutil.copyfile(os.path.join(vdir, "out.mp4"), os.path.join(gdst, name))
 man = call("/api/cloud-manifest/T1/v001/mockcloud")[1]
 check("upload manifest lists the files that would leave the machine", set(man) == {"video", "mask"}, man)
 refused = wait_jobs([call("/api/run", {"shot": "T1", "action": "look", "provider": "mockcloud"})[1]["job"]])[0]
 check("cloud look refused without consent", refused["status"] == "failed" and "leave this computer" in app.jobs.tail(refused["id"]))
 v = call("/api/variants", {"shot": "T1", "variants": [{"seed": 1, "provider": "mockcloud"}, {"seed": 2, "provider": "mockcloud"}, {"seed": 3, "provider": "mockcloud"}],
                            "accept_cloud_upload": True, "by": "Dir"})[1]["jobs"]
-time.sleep(3)
-run = [j for j in call("/api/jobs")[1] if j["status"] == "running" and j["lane"] == "cloud"]
-check("three cloud variants run side by side", len(run) == 3, len(run))
-res = wait_jobs(v)
+res = wait_jobs(v, overlap_check="three cloud variants run side by side")
 check("variants finished", all(j["status"] == "done" for j in res), [(j["status"], app.jobs.tail(j["id"])[-300:]) for j in res if j["status"] != "done"])
 check("API key was sent as a bearer token", seen["auth"] == "Bearer sk-test-123")
 check("only guide videos were uploaded", set(seen["files"]) <= {"guide_depth.mp4", "guide_mask.mp4"} and seen["files"], seen["files"])
