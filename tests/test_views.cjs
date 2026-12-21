@@ -54,6 +54,10 @@ setImmediate(async ()=>{
     assert.match(v.text,source==="stock"?/Play preview/:/Copy folders/);
   }
   const production = new Element("div");
+  const setup = new Element("div");
+  sandbox.views.setup.draw(setup,{c:{python_env:{},blender:{},ffmpeg:{},comfyui:{}}});
+  assert.match(setup.text,/Link existing python.exe/);
+  assert.match(setup.text,/Link existing ffmpeg.exe/);
   sandbox.views.production.draw(production,{project:{name:"Example",code:"EX"},shots:[],history:[]});
   assert.match(production.text,/Reports & backups/);
   await sandbox.records();

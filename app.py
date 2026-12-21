@@ -66,6 +66,16 @@ class Bridge:
             self._library.link(source, folder[0])
         return bool(folder)
 
+    def link_tool(self, kind):
+        """Only a native picker may supply a program path."""
+        from studio import connectors
+        if kind not in ("python", "ffmpeg"):
+            raise C.PVError("Unsupported tool")
+        path = self.pick_file("exe")
+        if not path:
+            return None
+        return connectors.link_existing_tool(kind, path)
+
     def pick_file(self, kind):
         import webview
         types = {"blend": ("Blender files (*.blend)",), "scene": ("Scene exports (*.fbx;*.abc;*.usd;*.usda;*.usdc;*.usdz)",),

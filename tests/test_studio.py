@@ -72,6 +72,13 @@ def wait_jobs(ids, timeout=600, overlap_check=None):
 
 
 print("-- protection")
+if sys.platform == "win32":
+    from studio import connectors
+    connectors.link_existing_tool("python", sys.executable)
+    connectors.link_existing_tool("ffmpeg", shutil.which("ffmpeg"))
+    check("reuse Python without installing", os.path.samefile(C.tools_python(), sys.executable))
+    check("linked FFmpeg and FFprobe", os.path.samefile(C.ffmpeg(), shutil.which("ffmpeg"))
+          and os.path.samefile(C.ffprobe(), shutil.which("ffprobe")))
 check("no token -> 401", call("/api/overview", tok="")[0] == 401)
 check("wrong token -> 401", call("/api/overview", tok="x")[0] == 401)
 check("bad Host -> 403", call("/api/overview", host="evil.example")[0] == 403)

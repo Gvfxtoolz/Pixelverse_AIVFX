@@ -1,5 +1,12 @@
 # Instructions for coding agents (Codex, ChatGPT, others)
 
+EnT owns live execution. For every assignment, reuse the verified running
+session, test workspace, fixtures and evidence where compatible. Specify only
+the remaining or changed checks. Keep one Studio window by default. If the
+binary must change, have EnT save work and close only its own verified idle
+session normally before relaunching. Never force-close unfamiliar windows.
+If blocked, retain the session details in the checkpoint.
+
 For each published version, bump AppVer in installer/PixelVerseStudio.iss,
 update docs/APP_STATUS.md and run the Studio suite and
 `python -m unittest discover -s tests -p "test_[dlr]*.py"` with

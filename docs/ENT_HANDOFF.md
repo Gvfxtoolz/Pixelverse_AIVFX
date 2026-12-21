@@ -1,13 +1,33 @@
-# Windows acceptance • v0.2.0-alpha.5
+# Windows acceptance • v0.2.0-alpha.6
 
-For the EnT operator when assigned. Use a separate test workspace. Verify the
-tag, build run revision and sidebar version first. Leave other installations
-unchanged. Record hardware, exact revision, steps, results and logs locally.
-Stop and report any failure. Do not edit code or issue production approvals.
+## Resume first
+
+EnT only, when assigned. Verify the revision, active workspace, running
+windows, pending jobs, unsaved edits and latest report. Reuse the existing
+test session if compatible, including downloaded files and test fixtures.
+Keep one Studio window. For a required version change, close only verified,
+idle, saved EnT windows normally and confirm closure before replacing the
+session. Stop if that is unsafe. Do not delete prior builds or workspaces.
+Record the retained session, revision, workspace and next unfinished step.
+No source edits, production approvals or installs.
+
+## Alpha 6 focused test
+
+Use the existing disposable Wizard workspace with Blender already linked.
+Before changing tools, preserve its current configuration. In Setup cancel
+the Python picker and verify no change. Link an approved Python 3.11 tools
+environment and the approved FFmpeg executable with adjacent FFprobe.
+Verify both paths in Connectors and workspace settings, without creating a
+virtual environment or installing anything. Check existing project metadata
+and briefs remain intact. Do not repeat alpha 5 checks or create a new shot
+unless specifically assigned.
+
+## Regression reference for explicit assignments only
 
 1. Launch the portable build with --workspace pointing to the test workspace.
    Expect the Workspace screen. Toggle the sidebar, inspect desktop layout
-   at 1360 × 880 and 980 × 640, check setup access and open a second window.
+   at 1360 × 880 and 980 × 640. Check setup access. Open a second window
+   only for an assigned multi-window test and close it when finished.
 2. Save a Hybrid / Offline brief. Reload, reuse it as a draft, edit the draft,
    and confirm the original remains unchanged. Expect no model jobs.
 3. Use a small disposable FBX folder tree and stock folder for initial testing.

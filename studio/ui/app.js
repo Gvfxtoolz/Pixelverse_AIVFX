@@ -181,12 +181,25 @@ VIEWS.production = {
 };
 
 /* ------------------------------------------------------------------ dashboard */
+function existingTool(kind) {
+  const name = kind === "python" ? "python.exe" : "ffmpeg.exe";
+  return uiButton("Link existing " + name, async () => {
+    if (!window.pywebview?.api?.link_tool) return toast("Select tools from the desktop application.", true);
+    if (!confirm("Select a trusted " + name + ". Studio will run it to check compatibility before saving the path in this workspace.")) return;
+    const path = await window.pywebview.api.link_tool(kind);
+    if (!path) return;
+    toast("Linked " + path);
+    await api("/api/connectors?refresh=1");
+    await render(true);
+  }, "sm");
+}
+
 VIEWS.setup = {
   async load() { return { c: await api("/api/connectors?refresh=1") }; },
   draw(v, { c }) {
     const models = c.comfyui.models || [], missing = models.filter(m => !m.present);
     const steps = [
-      { t: "Python tools", d: "A private Python environment with numpy, OpenEXR, Pillow and Blender's bpy module. Needs Python 3.11 installed.", ok: c.python_env.ok, btn: "Create environment…", fn: () => planDialog("python_env.create") },
+      { t: "Python tools", d: "Use a Python 3.11 environment with numpy, OpenEXR and Pillow. For environments without bpy, link Blender 4.5 first.", ok: c.python_env.ok, btn: "Create environment…", fn: () => planDialog("python_env.create") },
       { t: "Blender 4.5", d: "Uses an installed Blender 4.5 if found, otherwise the bpy module from step 1.", ok: c.blender.ok,
         btn: ((c.blender.candidates || []).find(b => b.ok)) ? "Use the Blender found" : "Use the bpy module",
         fn: () => guard(async () => { const b = (c.blender.candidates || []).find(x => x.ok); await api("/api/connector/run", b ? { action: "blender.link", path: b.path } : { action: "blender.use_bpy" }); toast("saved"); SIG = ""; render(true); }) },
@@ -196,10 +209,12 @@ VIEWS.setup = {
       { t: "AI models", d: missing.length ? missing.length + " of " + models.length + " model files missing. Sizes are shown before anything downloads (about 42 GB for the full set)." : "All model files found.", ok: !!models.length && !missing.length,
         btn: "Download missing models…", fn: () => planDialog("comfyui.models") }];
     const next = steps.findIndex(x => !x.ok);
-    v.append(h("h1", {}, "First-time setup"), h("p", { class: "sub" }, "Work down the list. Each step shows exactly what it will run and how big it is before it starts, and runs as a job you can watch in Queue. Come back here and press Re-check after a step finishes."));
+    v.append(h("h1", {}, "First-time setup"), h("p", { class: "sub" }, "Already installed? Link your existing tools below. Choose FFmpeg with FFprobe in the same folder. Use Queue to monitor new installations."));
     steps.forEach((x, i) => v.append(h("div", { class: "card", style: "margin-bottom:10px" + (i === next ? ";border-color:var(--accent)" : "") },
       h("div", { class: "row sp" }, h("h3", {}, h("span", { class: "dot " + (x.ok ? "ok" : "warn") }), (i + 1) + ". " + x.t), badge(x.ok ? "ready" : "blocked", x.ok ? "done" : (i === next ? "next" : "to do"))),
-      h("p", { class: "dim" }, x.d), x.ok ? null : h("button", { class: i === next ? "pri" : "", onclick: x.fn }, x.btn))));
+      h("p", { class: "dim" }, x.d), h("div", {class:"row"},
+        i === 0 ? existingTool("python") : i === 2 ? existingTool("ffmpeg") : null,
+        x.ok ? null : h("button", { class: i === next ? "pri" : "", onclick: x.fn }, x.btn)))));
     v.append(h("div", { class: "row", style: "margin-top:14px" }, h("button", { onclick: () => guard(async () => { await api("/api/connectors?refresh=1"); SIG = ""; render(true); toast("checked"); }) }, "Re-check"),
       next < 0 ? h("a", { href: "#/dashboard", class: "badge ready", style: "text-decoration:none" }, "All set: create the test shot") : null),
       h("p", { class: "dim" }, "Optional and not needed for the first test: After Effects, Nuke, CorridorKey, Maya, Houdini, Unreal (see Connectors)."));
@@ -427,11 +442,12 @@ VIEWS.connectors = {
 
     v.append(h("h2", {}, "Core software"), h("div", { class: "grid g2" },
       h("div", { class: "card" }, head(c.python_env), h("p", { class: "dim" }, c.python_env.advice), h("div", { class: "row" }, ...Object.entries(c.python_env.details || {}).map(([k, ok]) => badge(ok ? "ready" : "blocked", k))),
-        h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "pri sm", onclick: () => planDialog("python_env.create") }, "Create environment…"), c.python_env.found ? h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/connector/run", { action: "python_env.apply" }); toast("linked"); }) }, "Use it") : null)),
+        h("p",{class:"mono",style:"overflow-wrap:anywhere"},c.python_env.path),
+        h("div", { class: "row", style: "margin-top:10px" }, existingTool("python"), h("button", { class: "pri sm", onclick: () => planDialog("python_env.create") }, "Create environment…"), c.python_env.found && !c.python_env.configured ? h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/connector/run", { action: "python_env.apply" }); toast("linked"); }) }, "Use it") : null)),
       h("div", { class: "card" }, head(c.blender), h("p", { class: "dim" }, c.blender.advice, c.blender.version ? " · " + c.blender.version : ""),
         ...(c.blender.candidates || []).map(b => h("div", { class: "row sp" }, h("span", { class: "mono" }, b.path + "  (" + b.version + ")"), h("button", { class: "sm", disabled: !b.ok, onclick: () => guard(async () => { await api("/api/connector/run", { action: "blender.link", path: b.path }); toast("linked"); SIG = ""; render(true); }) }, b.ok ? "Use this" : "needs 4.5"))),
         h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/connector/run", { action: "blender.use_bpy" }); toast("using the bpy module"); SIG = ""; render(true); }) }, "Use the bpy module instead"), h("a", { href: "https://www.blender.org/download/", target: "_blank" }, "Download Blender"))),
-      h("div", { class: "card" }, head(c.ffmpeg), h("p", { class: "dim" }, c.ffmpeg.advice, c.ffmpeg.path ? " · " + c.ffmpeg.path : ""), h("button", { class: "sm", disabled: c.ffmpeg.found, onclick: () => planDialog("ffmpeg.install") }, "Install with winget…")),
+      h("div", { class: "card" }, head(c.ffmpeg), h("p", { class: "dim" }, c.ffmpeg.advice, c.ffmpeg.path ? " · " + c.ffmpeg.path : ""), existingTool("ffmpeg"), h("button", { class: "sm", disabled: c.ffmpeg.found, onclick: () => planDialog("ffmpeg.install") }, "Install with winget…")),
       h("div", { class: "card" }, head(c.comfyui), h("p", { class: "dim" }, c.comfyui.advice), c.comfyui.gpu ? h("p", {}, c.comfyui.gpu.name + " · " + c.comfyui.gpu.vram_gb + " GB VRAM · ComfyUI " + (c.comfyui.version || "")) : null,
         h("div", { class: "row" }, h("input", { type: "text", value: c.comfyui.url, id: "cf-url", style: "flex:1" }), h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/settings", { section: "comfy", key: "url", value: $("#cf-url").value }); toast("saved"); SIG = ""; render(true); }) }, "Save URL")),
         h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "sm", onclick: () => planDialog("comfyui.install") }, "Install ComfyUI…"), h("button", { class: "sm", disabled: !(c.comfyui.installs || []).length || c.comfyui.server, onclick: () => planDialog("comfyui.start") }, "Start"), h("button", { class: "sm pri", onclick: () => planDialog("comfyui.models", { models_root: c.comfyui.models_root }) }, "Download missing models…")),

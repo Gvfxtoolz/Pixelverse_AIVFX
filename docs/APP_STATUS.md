@@ -1,5 +1,25 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## 0.2.0-alpha.6 • Reuse installed tools
+
+Setup and Connectors can link trusted existing Python 3.11 and FFmpeg
+executables through the native desktop file picker. Checks run before saving
+the workspace path. With Blender executable mode, Python needs numpy, OpenEXR
+and Pillow. Otherwise it also needs bpy. FFmpeg requires adjacent FFprobe,
+libx264, libx264rgb and drawtext. No browser-supplied executable paths.
+
+Developer checks passed 89/89 before and 91/91 after. The first run caught
+an uppercase Windows executable extension. Case handling was corrected.
+Unittest discovery passed 18/18. Node syntax and offline view checks passed.
+Native picker validation is pending with EnT.
+
+Alpha 5 portable evidence covered fresh project setup and conflicts, synthetic
+FBX selection and proxy reuse, blockout, shot plans, gates, populated Excel
+and isolated recovery after explicit Python and FFmpeg configuration.
+The secondary window intermittently appeared blank and repainted after
+minimize/restore. Cause unknown. Provider redraw remained gated. No live
+model generation or approval was performed in this acceptance test.
+
 ## 0.2.0-alpha.5 • Project setup and folder templates
 
 The three-step wizard configures the open workspace, supports four presets

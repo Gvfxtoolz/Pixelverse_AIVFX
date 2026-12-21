@@ -96,22 +96,23 @@ def env_dir():
     return os.path.join(C.cfg()["_dir"], ".pvenv")
 
 
-def check_python_env():
+def check_python_env(candidate=None):
     tp = C.cfg().get("python", {}).get("tools") or ""
-    cand = tp or (os.path.join(env_dir(), "Scripts" if WIN else "bin", "python.exe" if WIN else "python"))
+    cand = candidate or tp or os.path.join(env_dir(), "Scripts" if WIN else "bin", "python.exe" if WIN else "python")
     r = {"id": "python_env", "name": "Python tools environment (numpy, OpenEXR, Pillow, bpy)", "found": False, "path": cand, "details": {}}
     if not os.path.exists(cand):
         r["advice"] = "Not created yet. Needs Python 3.11 (" + ("found at " + python_candidates() if python_candidates() else "not found: install it first") + ")."
         r["base_python"] = python_candidates()
         return r
-    rc, out = _run([cand, "-c", "import json,importlib\nr={}\nfor m in ('numpy','OpenEXR','PIL','bpy'):\n"
+    rc, out = _run([cand, "-I", "-B", "-c", "import json,importlib\nr={}\nfor m in ('numpy','OpenEXR','PIL','bpy'):\n"
                                 "    try:\n        importlib.import_module(m); r[m]=True\n    except Exception: r[m]=False\nprint(json.dumps(r))"], 60)
     try:
         r["details"] = json.loads(out.splitlines()[-1])
     except Exception:
         r["details"] = {"error": out[-200:]}
     need = ("numpy", "OpenEXR", "PIL")
-    r["found"] = all(r["details"].get(m) for m in need)
+    r["found"] = rc == 0 and all(r["details"].get(m) for m in need)
+    r["configured"] = bool(tp)
     r["ok"] = r["found"] and (r["details"].get("bpy") or C.cfg().get("blender", {}).get("mode") == "exe")
     r["advice"] = "ready" if r["ok"] else "missing: " + ", ".join(m for m in ("numpy", "OpenEXR", "PIL", "bpy") if not r["details"].get(m))
     return r
@@ -147,11 +148,39 @@ def check_blender():
     return r
 
 
-def check_ffmpeg():
+def link_existing_tool(kind, path):
+    path = os.path.normpath(path)
+    if kind not in ("python", "ffmpeg") or not os.path.isabs(path) or not os.path.isfile(path):
+        raise C.PVError("Choose a local Python or FFmpeg executable")
+    expected = kind + (".exe" if WIN else "")
+    if os.path.normcase(os.path.basename(path)) != expected or any(c in path for c in '\r\n"'):
+        raise C.PVError(f"Select {expected}")
+    if WIN:
+        path = os.path.join(os.path.dirname(path), expected)
+    if kind == "python":
+        rc, version = _run([path, "-I", "-B", "-c", "import sys;print(sys.version_info[:2])"])
+        if rc or version.strip() != "(3, 11)":
+            raise C.PVError("Select an existing Python 3.11 tools environment")
+        status = check_python_env(path)
+        if not status.get("ok"):
+            raise C.PVError(status["advice"] + ". For an environment without bpy, link Blender 4.5 first.")
+        set_toml("python", "tools", path)
+    else:
+        probe = os.path.join(os.path.dirname(path), expected.replace("ffmpeg", "ffprobe"))
+        if not os.path.isfile(probe) or _run([probe, "-version"])[0]:
+            raise C.PVError("Choose a folder with a working FFprobe beside FFmpeg")
+        status = check_ffmpeg(path)
+        if not status.get("ok") or not status.get("drawtext"):
+            raise C.PVError("FFmpeg needs libx264, libx264rgb and drawtext")
+        set_toml("tools", "ffmpeg", path)
+    return path
+
+
+def check_ffmpeg(candidate=None):
     r = {"id": "ffmpeg", "name": "FFmpeg", "found": False}
     p = C.ffmpeg()
     cands = [p] + _glob([f"{x}/ffmpeg*/bin/ffmpeg.exe" for x in PF] + ["C:/ffmpeg/bin/ffmpeg.exe", os.path.expandvars("%LOCALAPPDATA%/Microsoft/WinGet/Links/ffmpeg.exe")])
-    for c in cands:
+    for c in ([candidate] if candidate else cands):
         if not (shutil.which(c) or os.path.exists(c)):
             continue
         rc, out = _run([c, "-hide_banner", "-encoders"])
