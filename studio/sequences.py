@@ -386,12 +386,20 @@ def scan_plate(sid, uid, pid):
     print(f"[pv] plate {pid}: {rec['count']} frames", flush=True)
 
 
+def plate_list(sid, uid, pid):
+    """Size, time and hash of every file of a registered plate, so that a later change to any of them is noticed."""
+    return _path(sid, "plates", f"{uid}-{pid}.json")
+
+
 def _save_plate(sid, uid, pid, rec):
     with Film() as f:
         f.quiet = True
         q = f.sequence(sid)
         p = _find(_find(q["shots"] + q["omitted"], "uid", uid, "shot")["plates"], "id", pid, "plate")
         if p["status"] == "reading":
+            files = rec.pop("files", None)
+            if files:
+                _write(plate_list(sid, uid, pid), files)
             p.update(rec)
 
 
@@ -409,23 +417,26 @@ def _scan_plate(sid, uid, pid):
             if any(e.get("sha256") == sha for e in s["edits"]):
                 raise PVError("this file is a rough edit with burned-in text, so it cannot be a plate")
         return {"status": "ready", "error": "", "kind": "movie", "count": int(info["nb_read_packets"]), "first": None, "last": None, "missing": [],
-                "missing_count": 0, "size": [int(info["width"]), int(info["height"])], "bytes": before[0], "sha256": sha, "fps": info["r_frame_rate"]}
+                "missing_count": 0, "size": [int(info["width"]), int(info["height"])], "bytes": before[0], "sha256": sha, "fps": info["r_frame_rate"],
+                "files": {os.path.basename(path): [*before, sha]}}
     files = plate_frames(path)
     numbers = [n for n, _ in files]
     missing = sorted(set(range(numbers[0], numbers[-1] + 1)) - set(numbers)) if numbers[-1] - numbers[0] < 200_000 else []
-    digest, total = hashlib.sha256(), 0
+    digest, total, kept = hashlib.sha256(), 0, {}
     for n, p in files:
         before = _stamp(p)
         if not before[0]:
             raise PVError(f"{os.path.basename(p)} is empty")
-        digest.update(f"{os.path.basename(p)} {C.sha256_file(p)}\n".encode())
+        sha = C.sha256_file(p)
+        digest.update(f"{os.path.basename(p)} {sha}\n".encode())
+        kept[os.path.basename(p)] = [*before, sha]
         if _stamp(p) != before:
             raise PVError("the plate changed while it was being read; try again when it is finished")
         total += before[0]
     info = _ffprobe(files[0][1], "-select_streams", "v:0", "-show_entries", "stream=width,height")
     return {"status": "ready", "error": "", "kind": "frames", "count": len(files), "first": numbers[0], "last": numbers[-1], "missing": missing[:50],
             "missing_count": numbers[-1] - numbers[0] + 1 - len(numbers), "size": [int(info["width"]), int(info["height"])], "bytes": total,
-            "sha256": digest.hexdigest(), "fps": None}
+            "sha256": digest.hexdigest(), "fps": None, "files": kept}
 
 
 def plate_frames(path):
@@ -1065,7 +1076,21 @@ def plate_add(f, q, d):
     return {"job": (f"Read plate  {q['id']} {s['number']}", ["sequence-plate", q["id"], s["uid"], pid])}
 
 
+def plate_start(f, q, d):
+    """Which plate frame is the shot's first. A plate usually has extra frames at both ends."""
+    s, by = _shot(q, d), who(d)
+    p = next((p for p in reversed(s["plates"]) if p["status"] == "ready"), None)
+    if not p or p["id"] != d.get("plate"):
+        raise PVError("the plate is not the one that was shown; load the page again")
+    first, last = (1, p["count"]) if p["kind"] == "movie" else (p["first"], p["last"])
+    frame = d.get("frame")
+    if type(frame) is not int or not first <= frame <= last:
+        raise PVError(f"the first frame must be a whole number from {first} to {last}")
+    p["start"] = {"frame": frame, "by": by, "time": C.now(), "shot": [s["frames"]["count"], [b - a for a, b in s["parts"]]]}
+    _log(q, by, f"{s['number']}: starts on plate frame {frame} of {p['id']}")
+
+
 FILM_ACTIONS = {"reel_add", "reel_rename", "reel_move", "reel_remove", "sequence_add", "sequence_move"}
 ACTIONS = {fn.__name__: fn for fn in (reel_add, reel_rename, reel_move, reel_remove, sequence_add, sequence_move, sequence_settings, edit_add, edit_retry,
                                       edit_discard, cuts_picture, cuts_edl, list_add, cut_split, cut_join, row_save, edit_apply, shot_join, shot_link,
-                                      shot_take_out, shot_move, shot_edit, frames_confirm, shot_reviewed, plate_add)}
+                                      shot_take_out, shot_move, shot_edit, frames_confirm, shot_reviewed, plate_add, plate_start)}

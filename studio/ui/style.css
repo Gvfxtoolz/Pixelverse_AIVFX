@@ -79,3 +79,14 @@ p.warn,td.warn{color:var(--warn)}
 .wizardFields .row{font-size:14px;color:var(--fg);cursor:pointer}
 .folderRows{max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
 .folderRows>div{padding:5px 0;border-bottom:1px solid var(--line)}
+/* Before and after */
+.stage{display:block;width:100%;aspect-ratio:16/9;max-height:68vh;background:#000;border-radius:6px;margin:8px 0;touch-action:none}
+.stage.side{aspect-ratio:32/9}
+.stage:focus-visible{outline:2px solid var(--acc)}
+.strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12.5px;overflow-wrap:anywhere}
+.tile.on{border-color:var(--acc)}
+.shotpic{display:block;width:100%;padding:0;border:0;background:#000;overflow:hidden;margin-bottom:6px}
+.half{aspect-ratio:16/9;background-size:100% 200%;background-repeat:no-repeat;display:grid;place-items:center;color:#9099a8;font-size:12px}
+.warnline{color:var(--warn)}
+.layout.two{grid-template-columns:340px minmax(0,1fr)}@media(max-width:1250px){.layout.two{grid-template-columns:minmax(0,1fr)}}

@@ -44,6 +44,21 @@ If someone else changes the sequence while you have a dialog open, your save is 
 
 Sequence records are in the workspace's `Sequences` folder. **Production → Reports & backups** covers the database only, so back up this folder with the shots.
 
+## Before and after: watching a whole sequence
+Open a sequence and choose **Before / after**. This page is for looking only. It approves nothing and changes no shot.
+
+1. Choose what stands on each side: original plate, rough edit, blockout, newest AI look or approved AI look.
+2. Choose **Make previews**. Studio makes one small file per shot in the workspace. When a shot changes, only its own preview is made again.
+3. Play the sequence in edit order, side by side or with a wipe. Arrow keys step one frame, space plays.
+4. Stop and choose **Check pixels** to load the same frame from the original files at 1:1, up to 8:1. Drag to move both sides together. Judge quality only here, never in the small preview.
+
+* A plate longer than its shot needs its first frame: **Set first frame…** under the shot. The answer is recorded with your name. If the shot's length changes later, Studio asks again.
+* Missing, changed or outdated pictures are named under the shot and never replaced by something else.
+* If plate files change or are copied again after registering, Studio asks you to register the plate again. So do plates registered before this version.
+* EXR is shown with a plain sRGB curve and DPX as stored. Neither uses the project's colour settings, so do not judge colour here.
+* Original frames are shown in 8 bits per colour.
+* Fast playback may skip frames, but the number always belongs to the frame shown. Step to see every frame.
+
 ## Attempts: what looks and final renders cost
 Every AI look and final render is recorded before it starts, whether it finishes, fails, is cancelled or is lost in a crash. **AI look variants** lists them for the shot, and a sequence page adds up its shots. Nothing is limited or refused because of these numbers.
 

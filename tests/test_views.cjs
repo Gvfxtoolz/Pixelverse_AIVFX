@@ -13,6 +13,9 @@ class Element {
   setAttribute(k,v) { this[k]=v; }
   removeAttribute(k) { delete this[k]; }
   addEventListener(k,v) { this["on"+k]=v; }
+  play() { return Promise.resolve(); }
+  pause() {}
+  getContext() { return this.pen ||= {pictures:[],words:[],save(){},restore(){},beginPath(){},rect(){},clip(){},fillRect(){},measureText:()=>({width:9}),fillText(t){this.words.push(t);},drawImage(...a){this.pictures.push(a.length>5?a:[a[0],0,0,a[3],a[4]]);}}; }
   get text() { return [this.textContent,...this.children.map(c=>c.text)].join(" "); }
 }
 const nodes = Object.fromEntries(Array.from(ui("index.html").matchAll(/id="([^"]+)"/g),m=>["#"+m[1],new Element(m[1])]));
@@ -25,7 +28,8 @@ const sent = [];
 const sandbox = {
   document, window:new Element("window"), location:{hash:"#/home",search:"?t=fixture"},
   sessionStorage:{setItem(){}}, URLSearchParams, setInterval(){}, setTimeout(){},
-  fetch:async (url,options)=>(sent.push([url,options.body && JSON.parse(options.body),options.cache]),{ok:true,json:async()=>url.startsWith("/api/cloud-manifest/")?{guide_video:{file:"guide_depth.mp4",bytes:2e6}}:url==="/api/overview"?
+  createImageBitmap:async()=>({width:1920,height:1080,close(){}}), performance, requestAnimationFrame(){},
+  fetch:async (url,options)=>(sent.push([url,options.body && JSON.parse(options.body),options.cache]),{ok:true,blob:async()=>({}),json:async()=>url.startsWith("/api/cloud-manifest/")?{guide_video:{file:"guide_depth.mp4",bytes:2e6}}:url==="/api/overview"?
     {workspace:"fixture",shots:[],jobs:{queued:0,running:0}}:url==="/api/records"?{backups:[]}:
     url==="/api/project/setup"?{project:{name:"Test",code:"TX"},workspace:"fixture",
       presets:{"Existing structure":[]},groups:{review:"Review"}}:[]})
@@ -43,6 +47,7 @@ vm.runInNewContext(code+String.raw`
   globalThis.render=render;
   globalThis.selected=SV;
   globalThis.keep=keep;
+  Object.assign(globalThis,{locate,absent,place,readNumber,minutes});
 `,sandbox);
 process.exitCode = 1;                                // a check that never finishes must not look like a pass
 setImmediate(async ()=>{
@@ -232,8 +237,47 @@ setImmediate(async ()=>{
   find(dialog,e=>e.placeholder==="your name").value = "Sup"; await button(dialog,"Start").onclick();
   assert.equal(finals()[0][1].reason,"fault"); assert.equal(finals()[0][1].by,"Sup");
 
+  // Before and after: the right frame of the right shot at every cut, and never a picture under another frame's number.
+  const okSide = more => ({state:"ok",why:"",id:"i1",have:4,holes:[],size:[1920,1080],label:"v001-look001",notes:[],...more}), noSide = why => okSide({state:"gap",why,id:"",have:0,size:null,label:""});
+  const shotRow = (n,start,count,more) => ({uid:"S00"+n,number:"0"+n+"0",shot:null,start,count,a:okSide({have:count}),b:okSide({have:count}),flags:[],preview:{state:"ready",name:"S00"+n+"-plate-look-x",error:""},...more});
+  const movieLine = {id:"SQ010",name:"Lab",rev:7,fps:[24,1],lead:13,a:"plate",b:"look",frames:13,sources:{plate:"Original plate",look:"Newest AI look"},shots:[shotRow(1,0,4),
+    shotRow(2,4,3,{a:noSide("no plate registered"),b:noSide("no AI look for v001"),preview:{state:"none",name:"n",error:""}}),
+    shotRow(3,7,6,{b:okSide({have:4,holes:[1],notes:["has 4 frames, the shot needs 6"]}),flags:["frame count not confirmed"]})]};
+  const hit = at => { const {s,i} = sandbox.locate(movieLine.shots,at); return s.number+"/"+i; };
+  assert.deepEqual([0,3,4,6,7,12,99].map(hit),["010/0","010/3","020/0","020/2","030/0","030/5","030/5"]);
+  assert.equal(sandbox.absent(movieLine.shots[2].b,1),"this frame is missing"); assert.match(sandbox.absent(movieLine.shots[2].b,4),/no frame 5: it has 4/); assert.equal(sandbox.absent(movieLine.shots[2].b,3),"");
+  assert.deepEqual([...sandbox.place(960,540,1000,540)],[20,0,960,540]);
+  assert.deepEqual([...sandbox.place(4000,2000,1000,500,{cx:.5,cy:.5,zoom:1})],[-1500,-750,4000,2000]);      // 1:1, not shrunk to fit
+  const bits = n => [...n.toString(2).padStart(16,"0")].flatMap(b=>[b==="1"?238:14,0,0,255]);
+  assert.deepEqual([0,1,2,47,255,256,40000].map(n=>sandbox.readNumber(bits(n))),[0,1,2,47,255,256,40000]);
+  const seen = new Element("div"); sandbox.views.review.draw(seen,{q:movieLine,busy:0},"SQ010");
+  const player = sandbox.keep["review|SQ010"], P = player.P, pen = player.canvas.getContext(); player.canvas.width = 1000; player.canvas.height = 281;
+  assert.match(seen.text,/2 of 3 shots incomplete or outdated/); assert.match(seen.text,/Before: no plate registered/); assert.match(seen.text,/frame count not confirmed/); assert.equal(button(seen,"Approve"),null);
+  const drawn = () => { pen.pictures.length = 0; pen.words.length = 0; player.draw(); return [pen.pictures.length,pen.words.join("|")]; };
+  player.move(2); let [pictures,words] = drawn();
+  assert.equal(pictures,0); assert.match(words,/Loading/);                       // frame 3 is not on screen yet, so nothing is shown under its number
+  assert.equal(player.decks[0].video.currentTime,15.5/24); player.decks[0].frame = 2; [pictures] = drawn(); assert.equal(pictures,2);
+  assert.equal(pen.pictures[0][2],0); assert.equal(pen.pictures[1][2],540);      // before from the top half, after from the bottom half
+  assert.match(player.decks[1].url,/^$/); player.move(5); [pictures,words] = drawn(); assert.equal(pictures,0); assert.match(words,/no plate registered/); assert.match(words,/no AI look/);
+  assert.match(player.decks[1].url,/S003-plate-look-x\.mp4/);                     // the next shot is loaded before its cut
+  player.move(8); assert.match(player.decks[0].url,/S003/); player.decks[0].frame = 1; [pictures,words] = drawn(); assert.equal(pictures,1); assert.match(words,/this frame is missing/);
+  assert.match(seen.text,/030 · frame 2 of 6 · sequence 9 of 13/);
+  // Pixels come from the original of exactly this frame, and are dropped when the frame or the source changes.
+  await player.checkPixels(); await settle();
+  const originals = sent.map(([url])=>url).filter(url=>url.startsWith("/sequence-pixel/"));
+  assert.equal(originals.length,1); assert.match(originals[0],/^\/sequence-pixel\/SQ010\/S003\/plate\/1\?v=i1&/);
+  P.zoom = 1; drawn(); assert.equal(pen.pictures.length,1); assert.deepEqual(pen.pictures[0].slice(3),[1920,1080]); assert.equal(pen.imageSmoothingEnabled,false);
+  player.update({...movieLine,shots:movieLine.shots.map(s=>s.uid==="S003"?{...s,a:okSide({have:6,id:"i2"})}:s)}); assert.equal(P.pixels,null); assert.equal(P.at,8);
+  // A longer plate asks where the shot starts; the answer names the plate and the version of the sequence on screen.
+  const longPlate = {...movieLine,shots:[shotRow(1,0,4,{a:{...noSide("the plate has 9 frames, the shot 4: say which plate frame the shot starts on"),plate:{id:"PL01",first:1001,last:1009,start:null}}})],frames:4};
+  const ask = new Element("div"); sandbox.views.review.draw(ask,{q:longPlate,busy:0},"SQ010"); button(ask,"Set first frame").onclick();
+  find(dialog,e=>e.type==="number").value = "1003"; find(dialog,e=>e.placeholder==="your name").value = "Sup"; await button(dialog,"Save").onclick();
+  const begun = asked().at(-1)[1]; assert.deepEqual([begun.action,begun.plate,begun.frame,begun.rev,begun.uid],["plate_start","PL01",1003,7,"S001"]);
+  sandbox.location.hash = "#/home";
+
+  assert.deepEqual([null,0,0.03,7.6].map(sandbox.minutes),["—","0 min","under 1 min","7.6 min"]);
   // Repeat requests must not wait for each other in the browser.
   assert.ok(sent.length); assert.ok(sent.every(([,,cache])=>cache==="no-store"));
   process.exitCode = 0;
-  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock, records, setup, page loading, approval, references, upload consent, gate texts, sequence intake and attempts");
+  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock, records, setup, page loading, approval, references, upload consent, gate texts, sequence intake, attempts, and before and after");
 });

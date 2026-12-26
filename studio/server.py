@@ -26,6 +26,7 @@ from studio import records
 from studio import projects
 from studio import sequences as Q
 from studio import attempts as A
+from studio import review as V
 from studio.library import Library
 from studio import secrets as S
 from studio.jobs import Manager, script_cmd
@@ -322,6 +323,14 @@ def make_handler(app, port):
                 return self._send(200, A.sequence_view(Q.read_sequence(q["sequence"][0])["id"]) if "sequence" in q else A.shot_view(app.shot(q["shot"][0])))
             if path == "/api/sequence":
                 return self._send(200, Q.view(q["id"][0]))
+            if path == "/api/review":
+                return self._send(200, V.view(q["id"][0], q.get("a", [None])[0], q.get("b", [None])[0]))
+            m = re.fullmatch(r"/sequence-review/([^/]+)/([^/]+)", path)
+            if m and V.NAME.fullmatch(m.group(2)):
+                return self._file(V.folder(Q.read_sequence(m.group(1))["id"]), m.group(2))
+            m = re.fullmatch(r"/sequence-pixel/([^/]+)/(S\d{3,})/([a-z]+)/(\d{1,7})", path)
+            if m:
+                return self._send(200, *V.pixel(m.group(1), m.group(2), m.group(3), int(m.group(4)), q["v"][0]), {"X-Content-Type-Options": "nosniff"})
             m = re.fullmatch(r"/sequence-frame/([^/]+)/(E\d{3,})/(\d{1,7})", path)
             if m:
                 return self._send(200, Q.frame_image(m.group(1), m.group(2), int(m.group(3))), "image/jpeg")
@@ -435,6 +444,9 @@ def make_handler(app, port):
             if path == "/api/sequences":
                 r = Q.act(d)
                 return self._send(200, {"job": app.jobs.submit_pv(*r["job"])} if r.get("job") else {"ok": True})
+            if path == "/api/review/build":
+                r = V.view(d["id"], d["a"], d["b"])
+                return self._send(200, {"job": app.jobs.submit_pv(f"Before and after previews  {r['id']} {r['a']} {r['b']}", ["sequence-review", r["id"], r["a"], r["b"]])})
             if path == "/api/shot/create":
                 return self._send(200, app.action_shot_create(d))
             if path == "/api/run":

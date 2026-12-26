@@ -556,6 +556,11 @@ def cmd_sequence_plate(a):
     sequences.scan_plate(a.sequence, a.uid, a.plate)
 
 
+def cmd_sequence_review(a):
+    from studio import review
+    review.build(a.sequence, a.a, a.b)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", help="path to pixelverse.toml")
@@ -628,6 +633,9 @@ def main():
     p.add_argument("sequence"); p.add_argument("edit"); p.set_defaults(fn=cmd_sequence_edit)
     p = sp.add_parser("sequence-plate", help="read a plate registered in the app")
     p.add_argument("sequence"); p.add_argument("uid"); p.add_argument("plate"); p.set_defaults(fn=cmd_sequence_plate)
+    p = sp.add_parser("sequence-review", help="make the small before and after previews of a sequence")
+    p.add_argument("sequence"); p.add_argument("a", help="before: plate, edit, blockout, look or approved"); p.add_argument("b", help="after, from the same list")
+    p.set_defaults(fn=cmd_sequence_review)
     p = add("final", cmd_final)
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--by", help="who asked for it")

@@ -206,10 +206,10 @@ def totals(rows):
     here = [r for r in ran if r["place"] in ("gpu", "render")]
     other = [r for r in ran if r not in here]
     return {"attempts": len(ran) + len(rows) - len(done), "status": dict(Counter(r["status"] for r in rows)), "later": sum(r["later"] for r in rows),
-            "reasons": dict(Counter(r["reason"] for r in rows if r["later"])), "gpu_minutes": round(sum(r["minutes"] for r in here), 1),
-            "wasted_minutes": round(sum(r["minutes"] for r in here if r["status"] != "done"), 1),
-            "other_minutes": round(sum(r["minutes"] for r in other), 1),
-            "other_wasted_minutes": round(sum(r["minutes"] for r in other if r["status"] != "done"), 1)}
+            "reasons": dict(Counter(r["reason"] for r in rows if r["later"])), "gpu_minutes": round(sum(r["minutes"] for r in here), 3),
+            "wasted_minutes": round(sum(r["minutes"] for r in here if r["status"] != "done"), 3),
+            "other_minutes": round(sum(r["minutes"] for r in other), 3),
+            "other_wasted_minutes": round(sum(r["minutes"] for r in other if r["status"] != "done"), 3)}
 
 
 def _shot_rows(shot):

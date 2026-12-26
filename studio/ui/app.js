@@ -57,7 +57,7 @@ async function render(force) {
   if (!force && LOADING) return;                    // the 3-second refresh never overtakes a page change
   const r = route(), v = $("#view"), page = r.name + "|" + r.arg, seq = LOADING = ++SEQ;
   if (force || page !== PAGE) v.inert = true;
-  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name || (a.dataset.r === "dashboard" && ["shot", "variants"].includes(r.name)) || (a.dataset.r === "sequences" && r.name === "sequence")));
+  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name || (a.dataset.r === "dashboard" && ["shot", "variants"].includes(r.name)) || (a.dataset.r === "sequences" && ["sequence", "review"].includes(r.name))));
   $("#section").textContent = r.arg || ({home:"Workspace", dashboard:"Shots", library:"Asset library"})[r.name] || r.name;
   if (page !== PAGE) { v.replaceChildren(h("p", { class: "dim", role: "status" }, "Loading…")); PAGE = page; }
   const fn = VIEWS[r.name] || VIEWS.home;
@@ -84,7 +84,7 @@ async function refreshChrome() {
       h("a", {href:"#/shot/" + encodeURIComponent(s.shot)}, s.shot, h("small", {class:"dim"}, s.latest))));
   } catch (e) { $("#ws").textContent = "disconnected"; }
 }
-window.addEventListener("hashchange", () => { SIG = ""; render(true); });
+window.addEventListener("hashchange", () => { for (const [k, R] of Object.entries(keep)) if (k.startsWith("review|")) { R.leavePixels(); R.pause(); } SIG = ""; render(true); });
 $("#newwin").onclick = () => { const url = location.origin + "/" + location.search + location.hash; if (window.pywebview && window.pywebview.api && window.pywebview.api.open_window) window.pywebview.api.open_window(location.hash || "#/home"); else window.open(url, "_blank", "width=1280,height=860"); };
 async function tick() { await refreshChrome(); await render(false); }
 
@@ -277,12 +277,12 @@ VIEWS.sequence = {
       "The movie stays where it is. Studio reads it once and makes a silent review copy in this workspace. Nothing is uploaded.",
       [["path", "Rough edit movie", pathOf("sq-edit", "D:/editorial/SQ010_v001.mov", "movie")], ["by", "Your name", nameField()]], "Read edit", b => changeSequence(q, "edit_add", b));
     v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, q.id, q.name ? " · " + q.name : ""), h("p", { class: "sub" }, kindNames(q.kinds, q.treatments))),
-      h("div", { class: "row" }, h("button", { onclick: () => go("#/sequences") }, "← All sequences"), uiButton("Settings", settings), q.intake ? null : uiButton(q.active ? "Take in a newer edit" : "Take in a rough edit", edit, "pri"))));
+      h("div", { class: "row" }, h("button", { onclick: () => go("#/sequences") }, "← All sequences"), q.shots.length ? uiButton("Before / after", () => go("#/review/" + encodeURIComponent(q.id))) : null, uiButton("Settings", settings), q.intake ? null : uiButton(q.active ? "Take in a newer edit" : "Take in a rough edit", edit, "pri"))));
     if (q.intake) v.append(intakeCard(q, q.intake, busy.filter(t => t.endsWith(" " + q.intake.id))));
     v.append(shotsCard(q, busy));
     if (attempts) v.append(h("div", { class: "card", style: "margin-top:14px;overflow:auto" }, h("h3", {}, "Attempts"), !Object.keys(attempts.shots).length ? h("p", { class: "dim" }, "No AI look or final render was asked for while its shot was in this sequence.") : [totalsText(attempts.totals),
-      h("table", {}, h("thead", {}, h("tr", {}, ["Shot", "Attempts", "After the first round", "Time on this computer", "Without a result"].map(t => h("th", {}, t)))), h("tbody", {}, Object.entries(attempts.shots).map(([s, t]) => h("tr", {},
-        h("td", {}, h("a", { href: "#/variants/" + encodeURIComponent(s), style: "color:inherit" }, s)), h("td", {}, t.attempts), h("td", {}, t.later), h("td", {}, minutes(t.gpu_minutes)), h("td", {}, minutes(t.wasted_minutes))))))]));
+      h("table", {}, h("thead", {}, h("tr", {}, ["Shot", "Attempts", "After the first round", "Time on this computer", "Without a result", "Waiting for other services"].map(t => h("th", {}, t)))), h("tbody", {}, Object.entries(attempts.shots).map(([s, t]) => h("tr", {},
+        h("td", {}, h("a", { href: "#/variants/" + encodeURIComponent(s), style: "color:inherit" }, s)), h("td", {}, t.attempts), h("td", {}, t.later), h("td", {}, minutes(t.gpu_minutes)), h("td", {}, minutes(t.wasted_minutes)), h("td", {}, minutes(t.other_minutes))))))]));
     if (q.edits.length) v.append(h("details", { class: "brief" }, h("summary", {}, "Edits"), q.edits.map(e => h("p", {}, badge(e.status === "active" ? "approved" : "", e.status === "active" ? "in use" : e.status), ` ${e.id} · ${e.path}`,
       e.frames ? ` · ${e.frames} frames` : "", h("span", { class: "dim" }, ` · ${e.by}, ${new Date(e.time).toLocaleString()}`)))));
     v.append(h("details", { class: "brief" }, h("summary", {}, "History"), q.history.map(x => h("p", {}, h("span", { class: "dim" }, new Date(x.time).toLocaleString() + (x.by ? " · " + x.by : "")), " ", x.msg))));
@@ -367,6 +367,275 @@ function rowDialog(q, e, r) {
     h("label", {}, `Frame count given by the studio (this cut has ${r.end - r.start})`), given, h("label", {}, "Your name"), by.el),
     [{ label: "Close" }, { label: "Save as draft", fn: save("draft") }, { label: "Not a VFX shot", fn: save("skip") }, { label: "Confirm", cls: "ok", fn: save("confirm") }]);
 }
+
+/* ------------------------------------------------------------------ before and after: viewing only, nothing here decides anything */
+const REVIEW = {};                                  // per sequence: the chosen sides
+const CELL = [960, 540], STRIP = 16, BITS = 16, RUNIN = 32768;     // each side's size inside a preview, before above after, then a strip with the frame's number.
+                                                    // Numbers from RUNIN on are the half second before the first frame.
+/* The number from one row of the strip's pixels, one pixel per block. */
+const readNumber = px => { let n = 0; for (let b = 0; b < BITS; b++) n = n * 2 + (px[b * 4] > 127 ? 1 : 0); return n; };
+/* Which shot and which of its frames belong to a frame of the sequence. */
+function locate(shots, at) {
+  const s = shots.find(s => at < s.start + s.count) || shots[shots.length - 1];
+  return { s, i: Math.max(0, Math.min(s.count - 1, at - s.start)) };
+}
+/* Why there is no picture, or an empty text. */
+const absent = (side, i) => side.state !== "ok" ? side.why : i >= side.have ? `no frame ${i + 1}: it has ${side.have}` : side.holes.includes(i) ? "this frame is missing" : "";
+const gaps = s => [["a", "Before"], ["b", "After"]].flatMap(([k, name]) => s[k].state !== "ok" ? [`${name}: ${s[k].why}`] : s[k].notes.map(n => `${name}: ${n}`));
+const incomplete = s => s.a.state !== "ok" || s.b.state !== "ok" || [s.a, s.b].some(x => x.have < s.count || x.holes.length || x.notes.some(n => n.startsWith("outdated") || n.includes("only the shot's")));
+/* Where a w x h picture goes in a pane: whole picture, or `zoom` screen pixels per picture pixel around the point cx, cy (0 to 1). */
+function place(w, h, pw, ph, view) {
+  if (!view) { const k = Math.min(pw / w, ph / h); return [(pw - w * k) / 2, (ph - h * k) / 2, w * k, h * k]; }
+  return [Math.round(pw / 2 - view.cx * w * view.zoom), Math.round(ph / 2 - view.cy * h * view.zoom), w * view.zoom, h * view.zoom];
+}
+function reviewPlayer(id) {
+  const P = { q: null, at: 0, playing: false, mode: "side", cut: 0.5, pixels: null, zoom: 1, cx: 0.5, cy: 0.5, same: false, job: 0 };
+  const canvas = h("canvas", { class: "stage", tabindex: 0, role: "img", "aria-label": "Before and after picture. Left and right arrow keys step one frame, or move the picture while checking pixels; space plays." });
+  const fps = () => P.q.fps[0] / P.q.fps[1];
+  const here = () => locate(P.q.shots, P.at);
+  const url = s => s && s.preview.state === "ready" ? `/sequence-review/${encodeURIComponent(id)}/${s.preview.name}.mp4?t=${encodeURIComponent(T)}` : "";
+
+  /* Two players take turns, so the next shot is loaded before the cut. A video can move on between two drawings, so each
+     frame is copied once, `frame` is read from the copy, and both sides are drawn from it. */
+  const tiny = h("canvas", { width: BITS, height: 1 });
+  const deck = () => {
+    const d = { video: h("video", { muted: true, playsinline: true, preload: "auto" }), copy: h("canvas", { width: CELL[0], height: CELL[1] * 2 + STRIP }), url: "", frame: -1, running: false };
+    d.video.muted = true;
+    const grab = () => {
+      if (!d.url || d.video.readyState < 2) return;
+      d.copy.getContext("2d").drawImage(d.video, 0, 0);
+      const c = tiny.getContext("2d", { willReadFrequently: true });
+      c.imageSmoothingEnabled = false; c.drawImage(d.copy, 0, CELL[1] * 2 + STRIP / 2, CELL[0], 1, 0, 0, BITS, 1);
+      d.frame = readNumber(c.getImageData(0, 0, BITS, 1).data);
+      if (d === decks[0]) arrived(d); else if (d.running && d.frame < RUNIN) cut();
+    };
+    const listen = () => d.video.requestVideoFrameCallback && d.video.requestVideoFrameCallback(() => { grab(); listen(); });
+    listen();
+    d.video.addEventListener("seeked", grab);
+    d.video.addEventListener("ended", () => { if (d === decks[0] && P.playing) over(); });
+    d.video.addEventListener("error", () => { if (d.url) { d.failed = true; draw(); } });
+    return d;
+  };
+  const decks = [];
+  decks.push(deck(), deck());
+  const load = (d, u) => { if (d.url !== u) { d.url = u; d.frame = -1; d.failed = d.running = false; d.video.pause(); if (u) d.video.src = u; else d.video.removeAttribute("src"); } };
+  function arrived(d) {
+    if (canvas.isConnected === false) return pause();
+    if (P.playing && d.frame < RUNIN) { const { s } = here(); P.at = s.start + Math.min(d.frame, s.count - 1); early((s.count - d.frame) / fps()); }
+    draw();
+  }
+  const timeOf = i => (P.q.lead + i + 0.5) / fps(), seek = (d, i) => { d.video.currentTime = timeOf(i); };
+  /* Start the next shot's run-in so that its first frame comes when `left` seconds are over. */
+  function early(left) {
+    const d = decks[1], { s } = here(), after = P.q.shots[P.q.shots.indexOf(s) + 1], lead = P.q.lead / fps();
+    if (d.running || !after || !d.url || d.url !== url(after) || left > lead) return;
+    d.running = true;
+    if (lead - left > 0.5 / fps()) d.video.currentTime = lead - left;
+    d.video.play().catch(() => { d.running = false; });
+  }
+  /* The next shot has reached its first frame: this is the cut. */
+  function cut() {
+    if (!P.playing) return;
+    const { s } = here(), after = P.q.shots[P.q.shots.indexOf(s) + 1];
+    P.job++; decks[0].video.pause(); decks.reverse(); decks[0].running = false;
+    P.at = after.start + Math.min(decks[0].frame, after.count - 1);
+    ahead(); early((after.count - decks[0].frame) / fps()); draw();
+  }
+  /* This shot is over. Its last frame stays until the next shot arrives, but never for long. */
+  function over() {
+    const { s } = here(), d = decks[0], run = P.job, go = () => next(s.start + s.count);
+    if (decks[1].running) setTimeout(() => { if (P.playing && run === P.job && d === decks[0]) go(); }, 500); else go();
+  }
+  /* Load the next shot: at its run-in while playing, at its first frame otherwise. */
+  function ahead() {
+    const after = P.q.shots[P.q.shots.indexOf(here().s) + 1], d = decks[1];
+    if (!after || !url(after)) return;
+    load(d, url(after)); d.running = false; d.video.pause();
+    d.video.currentTime = P.playing ? 0 : timeOf(0);
+  }
+  /* Bring a frame on screen; while playing, go on from there. */
+  function show(at) {
+    P.at = Math.max(0, Math.min(P.q.frames - 1, at));
+    const { s, i } = here(), u = url(s);
+    if (u) {
+      if (decks[0].url !== u && decks[1].url === u) decks.reverse();
+      const d = decks[0]; load(d, u); d.running = false;
+      if (d.frame !== i) seek(d, i);
+      if (P.playing) d.video.play().catch(e => { if (e.name !== "AbortError") { pause(); toast(e.message, true); } });
+    } else if (P.playing) wait(s, i);
+    ahead(); draw();
+  }
+  function next(at) { decks[0].video.pause(); if (at >= P.q.frames) { P.at = P.q.frames - 1; pause(); } else show(at); }
+  /* A shot without any preview keeps its length, so the rhythm of the edit stays. */
+  function wait(s, i) {
+    const run = ++P.job, t0 = performance.now();
+    const step = () => {
+      if (run !== P.job || !P.playing) return;
+      if (canvas.isConnected === false) return pause();
+      const n = i + Math.floor((performance.now() - t0) / 1000 * fps());
+      if (n >= s.count && (!decks[1].running || n > s.count + fps() / 2)) return next(s.start + s.count);
+      P.at = s.start + Math.min(n, s.count - 1); early((s.count - n) / fps()); draw(); requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  function halt() { P.playing = false; P.job++; decks.forEach(d => { d.running = false; d.video.pause(); }); }
+  function pause() { halt(); if (P.q) { settle(); draw(); } }
+  /* After a stop the picture and the number must name the same frame. */
+  function settle() { const { s, i } = here(), d = decks[0]; if (d.url && d.url === url(s) && d.frame !== i) seek(d, i); }
+  function play() { leavePixels(); P.playing = true; show(P.at >= P.q.frames - 1 ? 0 : P.at); }
+  function move(at) { halt(); show(at); if (P.pixels) checkPixels(); }
+
+  /* Original frames, read again from the source files. */
+  function leavePixels() { if (P.pixels) { for (const k of ["a", "b"]) if (P.pixels[k] && P.pixels[k].close) P.pixels[k].close(); P.pixels = null; } }
+  async function checkPixels() {
+    if (P.playing) pause();
+    leavePixels();
+    const { s, i } = here(), mine = P.pixels = { at: P.at };
+    const get = async k => {
+      if (absent(s[k], i)) return;
+      try {
+        const r = await fetch(`/sequence-pixel/${encodeURIComponent(id)}/${s.uid}/${P.q[k]}/${i}?v=${s[k].id}&t=${encodeURIComponent(T)}`, { cache: "no-store" });
+        if (!r.ok) throw new Error((await r.json()).error);
+        const pic = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none" });
+        if (P.pixels !== mine) return pic.close();
+        mine[k] = pic;
+      } catch (e) { mine[k + "Error"] = e.message || "this frame cannot be read"; }
+      if (P.pixels === mine) draw();
+    };
+    draw();
+    await Promise.all([get("a"), get("b")]);
+  }
+
+  const dpr = () => window.devicePixelRatio || 1;
+  const half = () => Math.floor(canvas.width / 2);   // whole pixels, also when the width is odd
+  const panes = () => P.mode === "side" ? [["a", 0, half() - 1], ["b", half() + 1, canvas.width - half() - 1]] : P.mode === "wipe" ? [["a", 0, canvas.width], ["b", 0, canvas.width]] : [[P.mode, 0, canvas.width]];
+  /* With the same framing the smaller picture is enlarged to the larger one's size. A wipe always needs that. */
+  function scaleOf(k) { const x = P.pixels, o = k === "a" ? x.b : x.a; return x[k] && o && (P.same || P.mode === "wipe") ? Math.max(1, o.width / x[k].width) : 1; }
+  function draw() {
+    if (!P.q || !P.q.shots.length || !canvas.width) return;
+    const c = canvas.getContext("2d"), { s, i } = here(), d = decks[0], H = canvas.height;
+    const live = !P.pixels && d.url && d.url === url(s) && d.frame === i;
+    c.fillStyle = "#000"; c.fillRect(0, 0, canvas.width, H);
+    for (const [k, x, w] of panes()) {
+      const wipe = P.mode === "wipe", edge = Math.round(canvas.width * P.cut), left = wipe && k === "b" ? edge : x, wide = wipe ? (k === "a" ? edge : canvas.width - edge) : w;
+      let text = absent(s[k], i);
+      c.save(); c.beginPath(); c.rect(left, 0, wide, H); c.clip();
+      if (text) { /* nothing to draw */ }
+      else if (P.pixels) {
+        const pic = P.pixels[k];
+        if (pic) { const z = P.zoom * scaleOf(k), [px, py, pw, ph] = place(pic.width, pic.height, w, H, { cx: P.cx, cy: P.cy, zoom: z }); c.imageSmoothingEnabled = false; c.drawImage(pic, x + px, py, pw, ph); }
+        else text = P.pixels[k + "Error"] || "Loading the original frame…";
+      } else if (live) { const [px, py, pw, ph] = place(CELL[0], CELL[1], w, H); c.imageSmoothingEnabled = true; c.drawImage(d.copy, 0, k === "a" ? 0 : CELL[1], CELL[0], CELL[1], x + px, py, pw, ph); }
+      else text = d.failed ? "The preview cannot be played" : { missing: "No preview yet: make the previews", failed: "No preview: " + s.preview.error }[s.preview.state] || "Loading…";
+      const size = Math.round(13 * dpr());
+      c.font = `${size}px "Segoe UI", sans-serif`; c.textBaseline = "top"; c.textAlign = "center";
+      if (text) { c.fillStyle = "#f0b34a"; c.fillText(text, left + wide / 2, H / 2, Math.max(1, wide - 20)); }
+      const tag = `${k === "a" ? "Before" : "After"}: ${P.q.sources[P.q[k]]}`, tw = c.measureText(tag).width + 12, right = wipe && k === "b";
+      c.textAlign = "left"; c.fillStyle = "#000b"; c.fillRect(right ? canvas.width - tw : left, 0, tw, size + 10); c.fillStyle = "#fff"; c.fillText(tag, (right ? canvas.width - tw : left) + 6, 5);
+      c.restore();
+    }
+    if (P.mode === "wipe") { c.fillStyle = "#fff"; c.fillRect(Math.round(canvas.width * P.cut) - 1, 0, 2, H); }
+    P.onframe && P.onframe(s, i);
+  }
+
+  const point = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, e.clientX, e.clientY]; };
+  function pan(dx, dy) {                            // in screen pixels; both sides move together
+    const big = ["a", "b"].map(k => P.pixels && P.pixels[k] && [P.pixels[k].width * scaleOf(k), P.pixels[k].height * scaleOf(k)]).filter(Boolean).sort((x, y) => y[0] - x[0])[0];
+    if (!big) return;
+    const hold = v => Math.max(0, Math.min(1, v));
+    P.cx = hold(P.cx - dx * dpr() / (big[0] * P.zoom)); P.cy = hold(P.cy - dy * dpr() / (big[1] * P.zoom)); draw();
+  }
+  let drag = null;
+  canvas.addEventListener("pointerdown", e => { const [x, cx, cy] = point(e); drag = { x: cx, y: cy, wipe: P.mode === "wipe" && (!P.pixels || Math.abs(x - P.cut) < 0.03) }; canvas.setPointerCapture(e.pointerId); if (drag.wipe) { P.cut = x; draw(); P.oncut && P.oncut(); } });
+  canvas.addEventListener("pointermove", e => { if (!drag) return; const [x, cx, cy] = point(e); if (drag.wipe) { P.cut = Math.max(0, Math.min(1, x)); draw(); P.oncut && P.oncut(); } else if (P.pixels) { pan(cx - drag.x, cy - drag.y); } drag.x = cx; drag.y = cy; });
+  for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => { drag = null; });
+  canvas.addEventListener("keydown", e => {
+    const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] || [0, 0];
+    if (e.key === " ") P.playing ? pause() : play();
+    else if (P.pixels && (x || y)) pan(-x * 40, -y * 40);
+    else if (x) move(P.at + x);
+    else return;
+    e.preventDefault();
+  });
+  /* One canvas pixel is one screen pixel, also when Windows enlarges everything, so 1:1 really is 1:1. */
+  const resize = (w, hh) => { if (w && hh && (canvas.width !== w || canvas.height !== hh)) { canvas.width = w; canvas.height = hh; } draw(); };
+  if (window.ResizeObserver) {
+    const o = new window.ResizeObserver(([e]) => { const b = e.devicePixelContentBoxSize; b ? resize(b[0].inlineSize, b[0].blockSize) : resize(Math.round(e.contentRect.width * dpr()), Math.round(e.contentRect.height * dpr())); });
+    try { o.observe(canvas, { box: "device-pixel-content-box" }); } catch (e) { o.observe(canvas); }
+  }
+  /* New data: stay on the same frame of the same shot. Original frames of something that changed are dropped. */
+  function update(q) {
+    const old = P.q && P.q.shots.length ? here() : null, was = P.q;
+    P.q = q;
+    if (!q.shots.length) return pause();
+    const same = old && q.shots.find(s => s.uid === old.s.uid);
+    if (P.playing && JSON.stringify([was.shots, was.fps]) !== JSON.stringify([q.shots, q.fps])) halt();
+    if (!P.playing) {
+      if (P.pixels && !(same && same.a.id === old.s.a.id && same.b.id === old.s.b.id && was.a === q.a && was.b === q.b)) leavePixels();
+      show(same ? same.start + Math.min(old.i, same.count - 1) : 0);
+    }
+  }
+  return { P, canvas, decks, update, play, pause, move, draw, checkPixels, leavePixels, here };
+}
+
+VIEWS.review = {
+  async load(id) {
+    const c = REVIEW[id] || {}, side = k => c[k] ? `&${k}=${c[k]}` : "";
+    const [q, jobs] = await Promise.all([api("/api/review?id=" + encodeURIComponent(id) + side("a") + side("b")), api("/api/jobs")]);
+    return { q, busy: jobs.filter(j => ["queued", "running"].includes(j.status) && j.title === `Before and after previews  ${q.id} ${q.a} ${q.b}`).length };
+  },
+  draw(v, { q, busy }, id) {
+    const R = persistent("review|" + id, () => reviewPlayer(id)), P = R.P;
+    const pickSide = (k, label) => { const el = h("select", { "aria-label": label, onchange: () => { R.pause(); REVIEW[id] = { a: q.a, b: q.b, [k]: el.value }; render(true); } }, Object.entries(q.sources).map(([x, name]) => h("option", { value: x, selected: x === q[k] }, name))); el.value = q[k]; return el; };
+    v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, q.id, q.name ? " · " + q.name : "", " · before and after"), h("p", { class: "sub" }, "For looking only. Nothing on this page approves or changes a shot.")),
+      h("button", { onclick: () => go("#/sequence/" + encodeURIComponent(q.id)) }, "← Back to the sequence")));
+    if (!q.shots.length) { v.append(h("div", { class: "empty" }, "This sequence has no shots yet.")); return; }
+    const todo = q.shots.filter(s => ["missing", "failed"].includes(s.preview.state)).length, bad = q.shots.filter(incomplete).length;
+    const build = h("button", { class: "pri", disabled: !!busy, onclick: () => guard(async () => { build.disabled = true; try { await api("/api/review/build", { id: q.id, a: q.a, b: q.b }); toast("Making the previews. They stay on this computer."); } finally { await render(true); } }) }, busy ? "Making previews…" : `Make ${todo} preview${todo === 1 ? "" : "s"}`);
+    v.append(h("div", { class: "row", style: "margin-bottom:10px" }, h("span", { class: "dim" }, "Before"), pickSide("a", "Before"), h("span", { class: "dim" }, "After"), pickSide("b", "After"), todo ? build : null,
+      bad ? badge("awaiting_review", `${bad} of ${q.shots.length} shots incomplete or outdated`) : badge("approved", "every shot has both pictures")));
+
+    const label = h("b", { class: "mono" }), info = h("div", { class: "cap", style: "overflow-wrap:anywhere" }), tiles = [];
+    const slider = h("input", { type: "range", min: 0, max: q.frames - 1, step: 1, class: "full", "aria-label": "Frame of the sequence", oninput: () => R.move(+slider.value) });
+    const cut = h("input", { type: "range", min: 0, max: 100, step: 1, value: P.cut * 100, "aria-label": "Wipe position", oninput: () => { P.cut = cut.value / 100; R.draw(); } });
+    const playing = h("button", { class: "pri", style: "min-width:78px", onclick: () => P.playing ? R.pause() : R.play() }, "Play");
+    const px = h("button", { onclick: () => { P.pixels ? (R.leavePixels(), R.move(P.at)) : R.checkPixels(); tools(); } }), pixelTools = h("div", { class: "row" }), modes = h("div", { class: "row" });
+    function tools() {
+      px.textContent = P.pixels ? "Back to the preview" : "Check pixels";
+      const zoom = h("select", { "aria-label": "Zoom", onchange: () => { P.zoom = +zoom.value; R.draw(); } }, [[1, "1:1"], [2, "2:1"], [4, "4:1"], [8, "8:1"]].map(([z, t]) => h("option", { value: z, selected: z === P.zoom }, t))); zoom.value = P.zoom;
+      const same = h("input", { type: "checkbox", checked: P.same, onchange: () => { P.same = same.checked; R.draw(); } });
+      pixelTools.replaceChildren(...(P.pixels ? [zoom, P.mode === "wipe" ? h("span", { class: "dim" }, "the smaller picture is enlarged to match") : h("label", { class: "row", style: "margin:0;color:var(--fg)" }, same, "Enlarge the smaller picture to match")] : []));
+      modes.replaceChildren(...[["side", "Side by side"], ["wipe", "Wipe"], ["a", "Before only"], ["b", "After only"]].map(([m, t]) => h("button", { class: "sm" + (P.mode === m ? " pri" : ""), "aria-pressed": String(P.mode === m), onclick: () => { P.mode = m; R.canvas.className = "stage " + m; tools(); R.draw(); } }, t)), P.mode === "wipe" ? cut : "");
+    }
+    P.oncut = () => { cut.value = P.cut * 100; };
+    P.onframe = (s, i) => {
+      label.textContent = `${s.number} · frame ${i + 1} of ${s.count} · sequence ${P.at + 1} of ${q.frames}`;
+      slider.value = P.at; playing.textContent = P.playing ? "Pause" : "Play";
+      const size = k => P.pixels && P.pixels[k] ? `original ${P.pixels[k].width}×${P.pixels[k].height}` : s[k].size ? s[k].size.join("×") : "";
+      info.textContent = P.pixels ? `Original frames. Before ${size("a") || "none"}, after ${size("b") || "none"}. Drag or use the arrow keys to move both.` : "Small preview. Use Check pixels to judge quality.";
+      tiles.forEach(([u, el]) => { el.className = "tile" + (u === s.uid ? " on" : ""); });
+    };
+    const cutTo = step => { const { s, i } = R.here(), n = q.shots.indexOf(s); R.move(step < 0 ? (i ? s.start : (q.shots[n - 1] || s).start) : q.shots[n + 1] ? q.shots[n + 1].start : q.frames - 1); };
+    R.canvas.className = "stage " + P.mode;
+    v.append(h("div", { class: "card" }, modes, R.canvas, slider,
+      h("div", { class: "row", style: "margin-top:6px" }, h("button", { onclick: () => cutTo(-1), "aria-label": "Previous cut" }, "⏮"), h("button", { onclick: () => R.move(P.at - 1) }, "◀ frame"), playing, h("button", { onclick: () => R.move(P.at + 1) }, "frame ▶"), h("button", { onclick: () => cutTo(1), "aria-label": "Next cut" }, "⏭"), label, px, pixelTools), info));
+
+    /* one picture per shot, in order */
+    const begin = (s, k) => { const p = s[k].plate, n = h("input", { type: "number", class: "full", min: p.first, max: p.last, step: 1, value: p.start || p.first });
+      askFor(`First plate frame of ${s.number}`, `The plate has frames ${p.first} to ${p.last}, the shot has ${s.count}. Enter the plate frame that is the shot's first frame.`, [["frame", "Plate frame", { el: n, get: () => Number(n.value) }], ["by", "Your name", nameField()]], "Save",
+        b => changeSequence(q, "plate_start", { uid: s.uid, plate: p.id, ...b })); };
+    const tile = s => {
+      const u = s.preview.state === "ready" ? `/sequence-review/${encodeURIComponent(id)}/${s.preview.name}.jpg?t=${encodeURIComponent(T)}` : "", k = ["a", "b"].find(k => s[k].plate && s[k].plate.last - s[k].plate.first + 1 > s.count);
+      const half = side => h("div", { class: "half", style: u && s[side].state === "ok" ? `background-image:url("${u}");background-position:0 ${side === "a" ? 0 : 100}%` : "" }, s[side].state !== "ok" ? "no picture" : u ? "" : "no preview");
+      const el = h("div", { class: "tile" }, h("button", { class: "shotpic", "aria-label": "Go to " + s.number, onclick: () => R.move(s.start) }, half("a"), half("b")), h("b", {}, s.number), " ", h("span", { class: "dim" }, `${s.count} frames`),
+        [["a", "Before"], ["b", "After"]].map(([k, name]) => s[k].label ? h("div", { class: "dim" }, `${name}: ${s[k].label}`) : null), [...gaps(s), ...s.flags].map(t => h("div", { class: "warnline" }, t)), s.preview.state === "failed" ? h("div", { class: "err" }, "Preview: " + s.preview.error) : null,
+        k ? uiButton(s[k].plate.start === null ? "Set first frame…" : `Plate starts at ${s[k].plate.start}…`, () => begin(s, k), "sm") : null);
+      tiles.push([s.uid, el]); return el;
+    };
+    v.append(h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "All shots in order"), h("p", { class: "cap" }, "The middle frame of each shot, before above after."), h("div", { class: "strip" }, q.shots.map(tile))));
+    tools(); R.update(q);
+  }
+};
 
 function shotsCard(q, busy = []) {
   const change = (action, s, body) => changeSequence(q, action, { uid: s.uid, ...body });
@@ -616,7 +885,7 @@ function reasonField(first) {
   const why = h("input", { type: "text", class: "full", maxlength: 300, value: "", placeholder: "for example N003, or what failed", "aria-label": "Reason details" });
   return { el: h("div", {}, pick, h("div", { style: "height:6px" }), why), pick, get: () => ({ reason: pick.value, why: why.value.trim() }) };
 }
-const minutes = m => m == null ? "—" : m < 1 ? "under 1 min" : m < 90 ? m.toFixed(1) + " min" : (m / 60).toFixed(1) + " h";
+const minutes = m => m == null ? "—" : !m ? "0 min" : m < 1 ? "under 1 min" : m < 90 ? m.toFixed(1) + " min" : (m / 60).toFixed(1) + " h";
 const STATE = { done: ["approved", "finished"], failed: ["failed", "failed"], cancelled: ["cancelled", "cancelled"], lost: ["failed", "lost"], refused: ["blocked", "not started"], running: ["running", "running"], queued: ["queued", "queued"], unreadable: ["failed", "record cannot be read"] };
 const PLACE = { gpu: "this computer's GPU", render: "this computer", remote: "another computer", cloud: "cloud service" };
 function totalsText(t) {
@@ -678,7 +947,7 @@ VIEWS.variants = {
         x.crop ? h("div", {}, h("div", { class: "cap" }, "Pixel crop: CG left, look right, native pixels at 2×"), h("video", { controls: true, muted: true, loop: true, playsinline: true, src: mediaUrl(shot, x.crop, x.movie_sha256), style: "width:100%" })) : null,
         h("button", { class: "sm", disabled: !x.current, onclick: () => guard(async () => { await api("/api/run", { shot, version: V.version, action: "crop", look: x.id }); toast("crop queued; it appears here when done"); }) }, x.crop ? "Redo crop (centre)" : "Pixel crop (centre)"),
         h("button", { class: "ok sm", disabled: g.scene.state !== "approved" || !x.current || chosen || g.open_notes > 0, onclick: () => { if (!by()) return toast("enter your name (left panel) first", true); modal("Approve " + x.id + "?", h("p", {}, "This look becomes the approved look for " + shot + " " + V.version + ". Final rendering is released if the scene gate is approved too."), [{ label: "Cancel" }, { label: "Approve this look", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: V.version, gate: "look", by: by(), look_id: x.id }); toast("look approved"); SIG = ""; render(true); } }]); } }, chosen ? "Approved" : "Approve this look")); }))) : h("div", { class: "empty" }, "No variants yet. Generate some on the left.");
-    v.append(h("div", { class: "layout", style: "grid-template-columns:340px minmax(0,1fr)" }, left, h("div", {}, grid, attempts ? attemptsCard(attempts) : null)));
+    v.append(h("div", { class: "layout two" }, left, h("div", {}, grid, attempts ? attemptsCard(attempts) : null)));
   }
 };
 

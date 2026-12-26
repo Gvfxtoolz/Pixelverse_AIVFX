@@ -1,5 +1,32 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## Unreleased • Before and after for a whole sequence (2026-12-26)
+
+Not released or built yet. Phase 4 of SEQUENCE_DESIGN.md, viewing only: no notes and
+no approvals.
+
+* A sequence plays in edit order, side by side or with a wipe. Either side can be the
+  plate, rough edit, blockout, newest look or approved look.
+* A stopped frame can be loaded from the original files at 1:1.
+* All shots are shown in order, with missing, outdated or wrong-length pictures named.
+* A plate with extra frames can be given its first frame, recorded with a name.
+
+Developer checks: Studio 100/100 before and after. Unittest discovery 83/83 before and
+98/98 after. Offline view checks passed before and after. Tests compare every pixel of
+sample frames with their source (H.264, MPEG-2 in MXF, PNG, DPX) and EXR with calculated
+values. In the built-in browser, with made-up pictures, every frame drawn in three plays
+matched its number on both sides.
+
+EnT ran 15 checks from source with made-up pictures; 13 passed. The two failures (swapped
+plate files went unnoticed; the attempts table was cut off in the smallest window) and two
+smaller defects (a pause at cuts; one doubled pixel column at 150%) are fixed. In a hidden
+Edge window every cut held about 255 ms before the fix. After it, cuts took 15 to 100 ms,
+with one of 148 ms in 48. EnT rechecked in the native window: all fixed, cuts 36 to 84 ms.
+Pressing Play can still hold the first frame for about 250 ms, then skip about two frames.
+
+Not run: real footage, looks or plates, ProRes, camera EXR, smooth playback on a visible
+window, screen scaling other than 100%, the native window and an installed or portable build.
+
 ## Unreleased • Record of every look and final render (2026-12-26)
 
 Not released or built yet. Phase 2 of SEQUENCE_DESIGN.md, recording only: no cap

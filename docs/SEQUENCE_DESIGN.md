@@ -1,13 +1,13 @@
 # Sequence design: consistent AI looks, approvals and re-render control
 
-Draft 11, 2026-12-26. Based on commit 0d8a73e (v0.2.0-alpha.6). Phase 0 (four
+Draft 12, 2026-12-26. Based on commit 0d8a73e (v0.2.0-alpha.6). Phase 0 (four
 fixes, section 5) and phase 1 (reels, sequences, rough edit intake, plates) are
-coded and tested, not released. Phase 2 recording is coded. No other sequence
-feature is built. Draft 6 adds the agent team, the two routes, cameras,
+coded and tested, not released. Phase 2 recording and phase 4 viewing are
+coded. No other sequence feature is built. Draft 6 adds the agent team, the two routes, cameras,
 identity items and cloud consent (4.9 to 4.14). Draft 7 designs two footage paths,
 local-only and consent-based cloud, and leaves the choice open (4.13). Draft 8
 records the consent fix in the app (4.13). Draft 9 records the API key fix (4.13). Draft 10 records phase 1 (section 5). Draft 11 records
-phase 2 recording.
+phase 2 recording. Draft 12 records phase 4 viewing.
 
 Labels used below:
 
@@ -768,6 +768,25 @@ needs accounts and spending, so it waits for the owner's approval.
 
 Each phase needs approval before coding and must keep the existing suite green.
 
+**Phase 4 viewing is coded and passed EnT's checks from source, not released.** It has no notes or decisions: those need phase 3.
+
+- Each preview holds both sides in one picture, plus the frame's number, so the
+  sides cannot run apart and the page names the frame it really shows.
+- A 1:1 frame is read again from the original file. It is refused if the file
+  changed after the page was loaded.
+- Registering a plate keeps the size, time and hash of every file. The page compares
+  sizes and times; previews and 1:1 frames also check the hash of what they show.
+- Each preview starts with half a second of run-in, so the next shot is already
+  playing at its cut. Without it, playback stopped for about 250 ms at every cut.
+- Movie frames are picked by the movie's own frame times. The frame rate a movie
+  states was wrong for an unevenly timed test movie.
+- A plate longer than its shot needs a person to name its first frame. The app
+  cannot know it.
+- Missing or changed pictures are gaps. Outdated or wrong-length ones are shown
+  with a label and counted as incomplete.
+- Not built: the look reference beside the strip (needs decision 2), and project
+  colour settings (OCIO) for EXR and DPX.
+
 **Phase 2 recording is coded and passed EnT's checks from source, not released.** Decision 1 is still needed for the cap.
 
 - Each attempt is one file beside the shot's review state, written before the job
@@ -813,7 +832,7 @@ Each phase needs approval before coding and must keep the existing suite green.
 | 1 (coded) | Reels, sequences, rough edit intake, plates | Sequences of 1, 7 and 60 shots work; an edit without frame counts can be taken in; old workspaces behave as before |
 | 2 (recording coded) | Attempt ledger and cap | Parallel, failed, cancelled and command-line jobs are counted correctly; the cap holds |
 | 3 | Look packages, exceptions, sequence look approval | Changing one shot reopens only that shot and the sequence |
-| 4 | A/B panel | Order and frames match at every cut; 1:1 frames equal the source |
+| 4 (viewing coded) | A/B panel | Order and frames match at every cut; 1:1 frames equal the source |
 | 5 | Shots over 81 frames, final AI pass, final approval | A long shot reaches approved 4K frames on the owner's PC |
 | 6 | Client export | A changed file blocks export; a scan finds no internal data |
 | 7 | Plate treatments, one at a time: background, cleanup, face | Pixels outside the matte match the plate; finished work returns and passes the same approvals |
