@@ -1,11 +1,13 @@
 # Sequence design: consistent AI looks, approvals and re-render control
 
-Draft 10, 2026-12-26. Based on commit 0d8a73e (v0.2.0-alpha.6). Phase 0 (four
+Draft 11, 2026-12-26. Based on commit 0d8a73e (v0.2.0-alpha.6). Phase 0 (four
 fixes, section 5) and phase 1 (reels, sequences, rough edit intake, plates) are
-coded and tested, not released. No other sequence feature is built. Draft 6 adds the agent team, the two routes, cameras,
+coded and tested, not released. Phase 2 recording is coded. No other sequence
+feature is built. Draft 6 adds the agent team, the two routes, cameras,
 identity items and cloud consent (4.9 to 4.14). Draft 7 designs two footage paths,
 local-only and consent-based cloud, and leaves the choice open (4.13). Draft 8
-records the consent fix in the app (4.13). Draft 9 records the API key fix (4.13). Draft 10 records phase 1 (section 5).
+records the consent fix in the app (4.13). Draft 9 records the API key fix (4.13). Draft 10 records phase 1 (section 5). Draft 11 records
+phase 2 recording.
 
 Labels used below:
 
@@ -766,6 +768,19 @@ needs accounts and spending, so it waits for the owner's approval.
 
 Each phase needs approval before coding and must keep the existing suite green.
 
+**Phase 2 recording is coded and passed EnT's checks from source, not released.** Decision 1 is still needed for the cap.
+
+- Each attempt is one file beside the shot's review state, written before the job
+  is queued. The same code serves the app and the command line.
+- Reasons are asked for but not enforced. Enforcing them belongs with the cap.
+- "First round" is the first request that gave a look. Attempts that never started
+  cost nothing and do not count.
+- For the owner, with decision 1: this version counts a first final render as
+  "after the first round", as 4.4 is written. It may deserve its own rule.
+- Cancelling a look stops Studio's job, not the work inside ComfyUI. The cap needs
+  this solved first, or cancelled looks will use GPU time that nobody sees.
+- Not recorded: cloud charges. No configured service reports them.
+
 **Phase 1 is coded and passed EnT's checks from source, not released.** It follows 4.1, with these limits and choices:
 
 - Cuts come from picture changes or a CMX 3600 EDL. XML, AAF and OTIO are not
@@ -796,7 +811,7 @@ Each phase needs approval before coding and must keep the existing suite green.
 |---|---|---|
 | 0 (coded) | Fix 2.2 items 1, 2, 6 and 8 | The chosen reference reaches the job and is recorded; note overrides are recorded; no old page or button remains usable during loading |
 | 1 (coded) | Reels, sequences, rough edit intake, plates | Sequences of 1, 7 and 60 shots work; an edit without frame counts can be taken in; old workspaces behave as before |
-| 2 | Attempt ledger and cap | Parallel, failed, cancelled and command-line jobs are counted correctly; the cap holds |
+| 2 (recording coded) | Attempt ledger and cap | Parallel, failed, cancelled and command-line jobs are counted correctly; the cap holds |
 | 3 | Look packages, exceptions, sequence look approval | Changing one shot reopens only that shot and the sequence |
 | 4 | A/B panel | Order and frames match at every cut; 1:1 frames equal the source |
 | 5 | Shots over 81 frames, final AI pass, final approval | A long shot reaches approved 4K frames on the owner's PC |

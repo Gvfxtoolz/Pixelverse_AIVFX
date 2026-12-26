@@ -205,8 +205,35 @@ setImmediate(async ()=>{
   assert.match(heldPage.text,/Held back from final render: frame range not confirmed/); assert.match(heldPage.text,/The sequence still holds this shot back/);
   assert.match(heldPage.text,/renders 48 frames, the sequence has 10/); assert.match(heldPage.text,/Both gates are already approved/); assert.equal(button(heldPage,"Start…").disabled,"");
 
+  // Attempts: the reason goes out with the request, and stopped work is shown as time without a result.
+  const rec = extra => ({id:"a",shot:"T6",type:"look",version:"v006",round:"r",provider:"p",place:"gpu",reason:"note",why:"N003",by:"Sup",asked:"2026-12-26T10:00:00Z",status:"done",minutes:7.6,result:"v006-look001",error:"",later:true,...extra});
+  const totals = {attempts:3,status:{done:1,cancelled:1,lost:1,refused:1},later:2,reasons:{note:1,none:1},gpu_minutes:12.5,wasted_minutes:4.9,other_minutes:0};
+  const v6 = version("v006"), spent = new Element("div"); v6.has.guides_preview = true; v6.gates.scene.state = "approved";
+  sandbox.views.variants.draw(spent,{S:{versions:[v6]},P:[{id:"p",name:"P",local:true}],jobs:[],attempts:{rows:[rec(),rec({status:"lost",minutes:4.9,error:"it stopped"}),rec({status:"refused",minutes:null})],totals,unrecorded:2}},"T6");
+  assert.match(spent.text,/3 attempts/); assert.match(spent.text,/12\.5 min on this computer/); assert.match(spent.text,/4\.9 min of it without a result/); assert.match(spent.text,/2 after the first round: 1 review note, 1 not given/);
+  assert.match(spent.text,/2 earlier look\(s\) were made before/); assert.match(spent.text,/not started/); assert.match(spent.text,/N003/);
+  find(spent,e=>e["aria-label"]==="Reason").value="check"; find(spent,e=>e["aria-label"]==="Reason details").value="flicker"; find(spent,e=>e.id==="v-prov").value="p";
+  const runs = queued().length; await button(spent,"Generate").onclick();
+  const withReason = queued()[runs][1]; assert.equal(withReason.reason,"check"); assert.equal(withReason.why,"flicker");
+  const spentHere = new Element("div"); sandbox.views.sequence.draw(spentHere,{q:sequence(),busy:[],attempts:{totals,shots:{T6:totals}}},"SQ010");
+  assert.match(spentHere.text,/T6/); assert.match(spentHere.text,/After the first round/);
+
+  const cloudOnly = new Element("div");
+  sandbox.views.variants.draw(cloudOnly,{S:{versions:[v6]},P:[],jobs:[],attempts:{rows:[rec({place:"cloud",status:"failed",minutes:2})],totals:{...totals,gpu_minutes:0,wasted_minutes:0,other_minutes:2,other_wasted_minutes:2},unrecorded:0}},"T7");
+  assert.doesNotMatch(cloudOnly.text,/on this computer/); assert.match(cloudOnly.text,/2\.0 min waiting for other services , 2\.0 min of it without a result/);
+  // A final render that lacks a name keeps its dialog, with the reason in it, and starts nothing.
+  const free = new Element("div"), v8 = version("v008"), finals = () => sent.filter(([url,b])=>url==="/api/run" && b.action==="final");
+  v8.gates = {open_notes:0,released:true,scene:{state:"approved"},look:{state:"approved"}};
+  sandbox.views.shot.draw(free,{S:{versions:[v8],notes:[],frame_start:1,frame_end:48,fps:24},jobs:[],plans:[]},"T8");
+  button(free,"Start…").onclick(); find(dialog,e=>e.type==="checkbox").checked = true; find(dialog,e=>e["aria-label"]==="Reason").value = "fault";
+  find(dialog,e=>e.placeholder==="your name").value = "";
+  await button(dialog,"Start").onclick();
+  assert.equal(finals().length,0); assert.equal(dialog.hidden,false); assert.equal(find(dialog,e=>e["aria-label"]==="Reason").value,"fault");
+  find(dialog,e=>e.placeholder==="your name").value = "Sup"; await button(dialog,"Start").onclick();
+  assert.equal(finals()[0][1].reason,"fault"); assert.equal(finals()[0][1].by,"Sup");
+
   // Repeat requests must not wait for each other in the browser.
   assert.ok(sent.length); assert.ok(sent.every(([,,cache])=>cache==="no-store"));
   process.exitCode = 0;
-  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock, records, setup, page loading, approval, references, upload consent, gate texts and sequence intake");
+  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock, records, setup, page loading, approval, references, upload consent, gate texts, sequence intake and attempts");
 });

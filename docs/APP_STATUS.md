@@ -1,5 +1,32 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## Unreleased • Record of every look and final render (2026-12-26)
+
+Not released or built yet. Phase 2 of SEQUENCE_DESIGN.md, recording only: no cap
+and no refusals.
+
+* Every AI look and final render is written down before it starts, with its reason,
+  who asked, where it runs, its time and how it ended.
+* Failed, cancelled and lost attempts keep the time they used. Jobs cancelled before
+  they started count as nothing.
+* The look page lists a shot's attempts. The sequence page adds them up.
+* Command-line looks and final renders are recorded the same way.
+
+Developer checks: Studio 99/99 before and 100/100 after. Unittest discovery 70/70
+before and 83/83 after. Offline view checks passed before and after. Tests stop real
+processes in the queue and outside it. The pages were viewed once in the built-in
+browser with made-up records.
+
+EnT ran ten checks from source with a mock provider and all passed. Small display
+fixes followed: time on other services without a result is shown, ComfyUI errors are
+shortened, and the final dialog stays open if the name is missing. EnT has not seen those.
+
+Not run: a real look or final render, a real ComfyUI, a computer switched off during
+a job, the native window and an installed or portable build.
+
+Known limit: cancelling a look does not stop ComfyUI itself. The GPU may stay busy
+after Studio says cancelled, and that time is not in the record.
+
 ## Unreleased • Reels, sequences and rough edit intake (2026-12-26)
 
 Not released or built yet. Phase 1 of SEQUENCE_DESIGN.md. How to use it

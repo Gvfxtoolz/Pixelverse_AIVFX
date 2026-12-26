@@ -112,7 +112,7 @@ class LookTests(unittest.TestCase):
         for name in ("guide_depth.mp4", "guide_mask.mp4"):
             (guides / name).write_bytes(b"guide")
         args = SimpleNamespace(shot="T1", version="v001", provider=None, ref=ref, prompt="lab", seed=1, steps=None,
-                               strength=1.0, by=None, accept_cloud_upload=False, cloud_destination=None)
+                               strength=1.0, by=None, accept_cloud_upload=False, cloud_destination=None, reason=None, why=None, attempt=None)
         with mock.patch.object(C, "require_scene_approved"), mock.patch.object(pv, "pick", return_value="v001"), \
                 mock.patch.object(comfy_client, "Comfy", FakeComfy):
             pv.cmd_look(args)

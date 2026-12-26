@@ -265,9 +265,9 @@ VIEWS.sequences = {
 const intakeText = (i, busy) => i.status === "reading" ? (busy ? "reading the edit" : "the edit has not been read") : i.status === "failed" ? "the edit could not be read" : i.left ? `${i.left} of ${i.rows} rows to confirm` : "edit ready to apply";
 
 VIEWS.sequence = {
-  async load(id) { const [q, jobs] = await Promise.all([api("/api/sequence?id=" + encodeURIComponent(id)), api("/api/jobs")]);
-    return { q, busy: jobs.filter(j => ["queued", "running"].includes(j.status) && j.title.includes("  " + id + " ")).map(j => j.title) }; },
-  draw(v, { q, busy }) {
+  async load(id) { const [q, jobs, attempts] = await Promise.all([api("/api/sequence?id=" + encodeURIComponent(id)), api("/api/jobs"), api("/api/attempts?sequence=" + encodeURIComponent(id))]);
+    return { q, attempts, busy: jobs.filter(j => ["queued", "running"].includes(j.status) && j.title.includes("  " + id + " ")).map(j => j.title) }; },
+  draw(v, { q, busy, attempts }) {
     const settings = () => {
       const reel = h("select", { class: "full" }, q.reels.map(r => h("option", { value: r.id, selected: r.id === q.reel }, r.name))); reel.value = q.reel;
       askFor(q.id + " settings", "Changing the treatment reopens every shot that uses the sequence's treatment.", [["name", "Name", line(q.name)], ["reel", "Reel", reel],
@@ -280,6 +280,9 @@ VIEWS.sequence = {
       h("div", { class: "row" }, h("button", { onclick: () => go("#/sequences") }, "← All sequences"), uiButton("Settings", settings), q.intake ? null : uiButton(q.active ? "Take in a newer edit" : "Take in a rough edit", edit, "pri"))));
     if (q.intake) v.append(intakeCard(q, q.intake, busy.filter(t => t.endsWith(" " + q.intake.id))));
     v.append(shotsCard(q, busy));
+    if (attempts) v.append(h("div", { class: "card", style: "margin-top:14px;overflow:auto" }, h("h3", {}, "Attempts"), !Object.keys(attempts.shots).length ? h("p", { class: "dim" }, "No AI look or final render was asked for while its shot was in this sequence.") : [totalsText(attempts.totals),
+      h("table", {}, h("thead", {}, h("tr", {}, ["Shot", "Attempts", "After the first round", "Time on this computer", "Without a result"].map(t => h("th", {}, t)))), h("tbody", {}, Object.entries(attempts.shots).map(([s, t]) => h("tr", {},
+        h("td", {}, h("a", { href: "#/variants/" + encodeURIComponent(s), style: "color:inherit" }, s)), h("td", {}, t.attempts), h("td", {}, t.later), h("td", {}, minutes(t.gpu_minutes)), h("td", {}, minutes(t.wasted_minutes))))))]));
     if (q.edits.length) v.append(h("details", { class: "brief" }, h("summary", {}, "Edits"), q.edits.map(e => h("p", {}, badge(e.status === "active" ? "approved" : "", e.status === "active" ? "in use" : e.status), ` ${e.id} · ${e.path}`,
       e.frames ? ` · ${e.frames} frames` : "", h("span", { class: "dim" }, ` · ${e.by}, ${new Date(e.time).toLocaleString()}`)))));
     v.append(h("details", { class: "brief" }, h("summary", {}, "History"), q.history.map(x => h("p", {}, h("span", { class: "dim" }, new Date(x.time).toLocaleString() + (x.by ? " · " + x.by : "")), " ", x.msg))));
@@ -600,15 +603,41 @@ VIEWS.shot = {
   }
 };
 function finalDialog(shot, V) {
-  const c = h("input", { type: "checkbox" });
-  modal("Start the final 4K render?", h("div", {}, h("p", {}, "This renders the full-size EXR set and builds the final guides. It can take hours and tens of GB of disk. Run 'Plan' first to see the size estimate."), h("label", { style: "display:flex;gap:8px;align-items:center;color:var(--fg)" }, c, "I have read the plan and want to start")),
-    [{ label: "Cancel" }, { label: "Start", cls: "pri", fn: async () => { if (!c.checked) { toast("tick the box to confirm", true); return false; } await api("/api/run", { shot, version: V.version, action: "final", confirm: true }); toast("Final render queued"); } }]);
+  const c = h("input", { type: "checkbox" }), reason = reasonField(false), by = nameField();
+  modal("Start the final 4K render?", h("div", {}, h("p", {}, "This renders the full-size EXR set and builds the final guides. It can take hours and tens of GB of disk. Run 'Plan' first to see the size estimate."), h("label", { style: "display:flex;gap:8px;align-items:center;color:var(--fg)" }, c, "I have read the plan and want to start"), h("label", {}, "Reason (kept with the attempt)"), reason.el, h("label", {}, "Your name"), by.el),
+    [{ label: "Cancel" }, { label: "Start", cls: "pri", fn: async () => { if (!c.checked) { toast("tick the box to confirm", true); return false; } if (!by.el.value.trim()) { toast("enter your name first", true); return false; } await api("/api/run", { shot, version: V.version, action: "final", confirm: true, by: by.get(), ...reason.get() }); toast("Final render queued"); } }]);
+}
+
+/* ------------------------------------------------------------------ attempts: what every look and final render cost, and why */
+const REASONS = { none: "Not given", first: "First round", note: "Review note", description: "Changed description", check: "Failed check", fault: "Technical fault", other: "Other" };
+function reasonField(first) {
+  const pick = h("select", { class: "full", "aria-label": "Reason" }, Object.entries(REASONS).map(([k, label]) => h("option", { value: k }, label)));
+  pick.value = first ? "first" : "none";
+  const why = h("input", { type: "text", class: "full", maxlength: 300, value: "", placeholder: "for example N003, or what failed", "aria-label": "Reason details" });
+  return { el: h("div", {}, pick, h("div", { style: "height:6px" }), why), pick, get: () => ({ reason: pick.value, why: why.value.trim() }) };
+}
+const minutes = m => m == null ? "—" : m < 1 ? "under 1 min" : m < 90 ? m.toFixed(1) + " min" : (m / 60).toFixed(1) + " h";
+const STATE = { done: ["approved", "finished"], failed: ["failed", "failed"], cancelled: ["cancelled", "cancelled"], lost: ["failed", "lost"], refused: ["blocked", "not started"], running: ["running", "running"], queued: ["queued", "queued"], unreadable: ["failed", "record cannot be read"] };
+const PLACE = { gpu: "this computer's GPU", render: "this computer", remote: "another computer", cloud: "cloud service" };
+function totalsText(t) {
+  const s = t.status, n = (k, label) => s[k] ? `${s[k]} ${label}` : null;
+  return h("div", {}, h("p", {}, h("b", {}, `${t.attempts} attempt${t.attempts === 1 ? "" : "s"}`), t.gpu_minutes || !t.other_minutes ? ` · ${minutes(t.gpu_minutes)} on this computer` : "", t.wasted_minutes ? `, ${minutes(t.wasted_minutes)} of it without a result` : "",
+    t.other_minutes ? ` · ${minutes(t.other_minutes)} waiting for other services` : "", t.other_wasted_minutes ? `, ${minutes(t.other_wasted_minutes)} of it without a result` : ""),
+    h("p", { class: "dim" }, [n("done", "finished"), n("failed", "failed"), n("cancelled", "cancelled"), n("lost", "lost"), n("refused", "not started"), n("running", "running"), n("queued", "queued")].filter(Boolean).join(" · ")),
+    t.later ? h("p", { class: "dim" }, `${t.later} after the first round: ` + Object.entries(t.reasons).map(([k, c]) => `${c} ${REASONS[k].toLowerCase()}`).join(", ")) : null);
+}
+function attemptsCard(a) {
+  return h("div", { class: "card", style: "margin-top:14px;overflow:auto" }, h("h2", {}, "Attempts"), !a.rows.length && !a.unrecorded ? h("p", { class: "dim" }, "Every look and final render will be listed here, with its reason and time.") : totalsText(a.totals),
+    a.unrecorded ? h("p", { class: "dim" }, `${a.unrecorded} earlier look(s) were made before attempts were recorded. Their time is not known.`) : null,
+    a.rows.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Asked", "What", "Reason", "State and time"].map(t => h("th", {}, t)))), h("tbody", {}, a.rows.map(r => h("tr", {},
+      h("td", {}, r.asked ? new Date(r.asked).toLocaleString() : "", h("div", { class: "dim" }, r.by || "no name")), h("td", {}, r.type === "final" ? "Final render" : "AI look", " ", r.version || "", h("div", { class: "dim" }, r.result || "", r.provider ? ` ${r.provider}` : "")),
+      h("td", { style: "min-width:130px;overflow-wrap:break-word" }, REASONS[r.reason] || r.reason, r.why ? h("div", { class: "dim" }, r.why) : null), h("td", { style: "min-width:130px;overflow-wrap:break-word" }, badge(...(STATE[r.status] || ["", r.status])), h("div", { class: "dim" }, r.minutes == null ? "" : minutes(r.minutes) + ", ", PLACE[r.place] || ""), r.error ? h("div", { class: "dim" }, r.error) : null))))) : null);
 }
 
 /* ------------------------------------------------------------------ AI look variants */
 VIEWS.variants = {
-  async load(shot) { const [S, P, jobs] = await Promise.all([api("/api/shots/" + encodeURIComponent(shot)), api("/api/providers"), api("/api/jobs")]); return { S, P, jobs: jobs.filter(j => j.shot === shot && j.title.startsWith("Look")).slice(0, 12) }; },
-  draw(v, { S, P, jobs }, shot) {
+  async load(shot) { const [S, P, jobs, attempts] = await Promise.all([api("/api/shots/" + encodeURIComponent(shot)), api("/api/providers"), api("/api/jobs"), api("/api/attempts?shot=" + encodeURIComponent(shot))]); return { S, P, attempts, jobs: jobs.filter(j => j.shot === shot && j.title.startsWith("Look")).slice(0, 12) }; },
+  draw(v, { S, P, jobs, attempts }, shot) {
     const V = S.versions[S.versions.length - 1], g = V.gates, vars = g.look.variants || [];
     v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, shot, " · AI look ", h("span", { class: "dim" }, V.version)), h("p", { class: "sub" }, "Generate several looks at once, compare them side by side, approve one.")), h("button", { onclick: () => go("#/shot/" + shot) }, "← Back to shot")));
     const ready = V.has.guides_preview && g.scene.state === "approved";
@@ -617,7 +646,7 @@ VIEWS.variants = {
       const prov = h("select", { id: "v-prov" }), prompt = h("textarea", { id: "v-prompt", rows: 3, placeholder: "cinematic photograph, brick facade, soft evening light, film grain" });
       const seeds = h("input", { type: "text", id: "v-seeds", value: "1, 2, 3", class: "full" }), str = h("input", { type: "text", id: "v-str", value: "1.0", class: "full" }), ref = pathField("v-ref", "optional reference still", "image");
       const by = h("input", { type: "text", id: "v-by", class: "full", placeholder: "your name" });
-      return { prov, prompt, seeds, str, ref, by };
+      return { prov, prompt, seeds, str, ref, by, reason: reasonField(!attempts?.rows.length && !attempts?.unrecorded) };
     });
     const selectedProvider = cfg.prov.value;
     cfg.prov.innerHTML = ""; P.forEach(p => cfg.prov.append(h("option", { value: p.id, selected:p.id === selectedProvider }, placeOf(p) + " · " + p.name)));
@@ -626,9 +655,9 @@ VIEWS.variants = {
       const p = P.find(x => x.id === cfg.prov.value), seeds = parse(cfg.seeds.value).map(Number), strs = parse(cfg.str.value).map(Number);
       if (!seeds.length || !strs.length || [...seeds, ...strs].some(isNaN)) throw new Error("seeds and strengths must be numbers");
       const variants = []; for (const s of seeds) for (const k of strs) variants.push({ seed: s, strength: k });
-      const body = { shot, version: V.version, variants: variants.slice(0, 12), provider: p.id, prompt: cfg.prompt.value, by: cfg.by.value };
+      const body = { shot, version: V.version, variants: variants.slice(0, 12), provider: p.id, prompt: cfg.prompt.value, by: cfg.by.value, ...cfg.reason.get() };
       const refv = $("#v-ref"); if (refv && refv.value.trim()) body.ref = refv.value.trim();
-      const send = async (consent) => { await api("/api/variants", { ...body, accept_cloud_upload: consent, ...(consent ? { destination: p.destination } : {}) }); toast(`${Math.min(12, variants.length)} look job(s) queued`); };
+      const send = async (consent) => { await api("/api/variants", { ...body, accept_cloud_upload: consent, ...(consent ? { destination: p.destination } : {}) }); toast(`${Math.min(12, variants.length)} look job(s) queued`); if (cfg.reason.pick.value === "first") cfg.reason.pick.value = "none"; };
       if (p.local) return send(false);
       if (!p.destination) throw new Error("this provider has no valid service address; check it in Connectors");
       const man = await api(`/api/cloud-manifest/${shot}/${V.version}/${p.id}` + (body.ref ? "?ref=" + encodeURIComponent(body.ref) : ""));
@@ -636,7 +665,7 @@ VIEWS.variants = {
         [{ label: "Cancel" }, { label: "Send and generate", cls: "pri", fn: async () => { if (!cfg.by.value.trim()) { toast("enter your name to record the consent", true); return false; } await send(true); } }]);
     });
     const left = h("div", { class: "card" }, h("h2", {}, "Generate variants"), h("label", {}, "AI provider"), cfg.prov, h("label", {}, "Prompt (empty = the default in Settings)"), cfg.prompt, h("label", {}, "Seeds (one look per seed)"), cfg.seeds,
-      h("label", {}, "Guide strength (one look per value × seed, up to 12)"), cfg.str, h("label", {}, "Reference still"), cfg.ref, h("label", {}, "Your name (recorded for approvals and cloud consent)"), cfg.by,
+      h("label", {}, "Guide strength (one look per value × seed, up to 12)"), cfg.str, h("label", {}, "Reference still"), cfg.ref, h("label", {}, "Reason (kept with the attempt)"), cfg.reason.el, h("label", {}, "Your name (recorded for attempts, approvals and cloud consent)"), cfg.by,
       h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "pri", disabled: !ready, onclick: generate }, "Generate"), h("a", { href: "#/connectors" }, "Manage providers")),
       jobs.length ? h("div", { style: "margin-top:14px" }, h("h2", {}, "Recent jobs"), ...jobs.map(j => h("div", { class: "row" }, badge(j.status), h("span", { class: "dim" }, j.title)))) : null);
     const vids = vars.map(x => { const el = persistent("vv:" + x.id + x.movie_sha256.slice(0, 8), () => h("video", { controls: true, muted: true, playsinline: true, preload: "auto" })); const u = mediaUrl(shot, x.movie, x.movie_sha256); if (el.dataset.u !== u) { el.dataset.u = u; el.src = u; } return [x, el]; });
@@ -649,7 +678,7 @@ VIEWS.variants = {
         x.crop ? h("div", {}, h("div", { class: "cap" }, "Pixel crop: CG left, look right, native pixels at 2×"), h("video", { controls: true, muted: true, loop: true, playsinline: true, src: mediaUrl(shot, x.crop, x.movie_sha256), style: "width:100%" })) : null,
         h("button", { class: "sm", disabled: !x.current, onclick: () => guard(async () => { await api("/api/run", { shot, version: V.version, action: "crop", look: x.id }); toast("crop queued; it appears here when done"); }) }, x.crop ? "Redo crop (centre)" : "Pixel crop (centre)"),
         h("button", { class: "ok sm", disabled: g.scene.state !== "approved" || !x.current || chosen || g.open_notes > 0, onclick: () => { if (!by()) return toast("enter your name (left panel) first", true); modal("Approve " + x.id + "?", h("p", {}, "This look becomes the approved look for " + shot + " " + V.version + ". Final rendering is released if the scene gate is approved too."), [{ label: "Cancel" }, { label: "Approve this look", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: V.version, gate: "look", by: by(), look_id: x.id }); toast("look approved"); SIG = ""; render(true); } }]); } }, chosen ? "Approved" : "Approve this look")); }))) : h("div", { class: "empty" }, "No variants yet. Generate some on the left.");
-    v.append(h("div", { class: "layout", style: "grid-template-columns:340px minmax(0,1fr)" }, left, grid));
+    v.append(h("div", { class: "layout", style: "grid-template-columns:340px minmax(0,1fr)" }, left, h("div", {}, grid, attempts ? attemptsCard(attempts) : null)));
   }
 };
 

@@ -232,6 +232,9 @@ check("local ComfyUI stays local", [p for p in call("/api/providers")[1] if p["i
 v = call("/api/variants", {"shot": "T1", "variants": [{"seed": 1, "provider": "mockcloud"}, {"seed": 2, "provider": "mockcloud"}, {"seed": 3, "provider": "mockcloud"}],
                            "accept_cloud_upload": True, "by": "Dir"})[1]["jobs"]
 res = wait_jobs(v, overlap_check="three cloud variants run side by side")
+spent = call("/api/attempts?shot=T1")[1]
+check("each look is recorded once, with its time and look", sorted((r["status"], r["place"]) for r in spent["rows"] if r["result"]) == [("done", "cloud")] * 3
+      and all(r["minutes"] is not None for r in spent["rows"] if r["result"]) and len({r["result"] for r in spent["rows"] if r["result"]}) == 3, spent["rows"])
 check("variants finished", all(j["status"] == "done" for j in res), [(j["status"], app.jobs.tail(j["id"])[-300:]) for j in res if j["status"] != "done"])
 check("API key was sent as a bearer token", seen["auth"] == "Bearer sk-test-123")
 check("API key did not follow the result to another server", seen.get("file_host_auth") == [None] * 3, seen.get("file_host_auth"))

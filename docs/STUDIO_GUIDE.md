@@ -44,6 +44,16 @@ If someone else changes the sequence while you have a dialog open, your save is 
 
 Sequence records are in the workspace's `Sequences` folder. **Production → Reports & backups** covers the database only, so back up this folder with the shots.
 
+## Attempts: what looks and final renders cost
+Every AI look and final render is recorded before it starts, whether it finishes, fails, is cancelled or is lost in a crash. **AI look variants** lists them for the shot, and a sequence page adds up its shots. Nothing is limited or refused because of these numbers.
+
+* Choose a **Reason** when you ask for looks or a final render. It may stay *Not given*, and is then counted as such.
+* *After the first round* counts what was started after the first request that gave a look.
+* *Without a result* is time spent on attempts that failed, were cancelled or were lost.
+* Time runs from the start of the job to its end. **Cancelling a look in Studio does not stop ComfyUI**, which may keep using the GPU. That extra time is not counted. Interrupt it in ComfyUI if needed.
+* Cloud services and other computers are listed separately, as waiting time, with their own part without a result. Costs they charge are not recorded.
+* A sequence counts attempts made while the shot was in it. Older looks show as not recorded.
+
 ## Maya, Houdini, Unreal → Studio
 Export a single file that contains the geometry, the shot camera and any lights, with animation baked over the shot's frame range:
 * **Maya**: `File > Export All` as FBX (bake animation; Y-up is converted automatically), or Alembic (`AbcExport`, include the camera) or USD (mayaUSD plug-in).

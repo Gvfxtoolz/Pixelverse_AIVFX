@@ -25,6 +25,7 @@ from studio import production
 from studio import records
 from studio import projects
 from studio import sequences as Q
+from studio import attempts as A
 from studio.library import Library
 from studio import secrets as S
 from studio.jobs import Manager, script_cmd
@@ -46,6 +47,10 @@ class App:
         self.library = Library(workspace)
         self.token = pysecrets.token_urlsafe(24)
         self.jobs = Manager(os.path.join(workspace, ".pv"), lanes)
+        self.jobs.ended = A.job_ended
+        for j in self.jobs.list():
+            if j["status"] == "interrupted":             # the app was closed while these were waiting or running
+                self.jobs._over(j)
         self._conn = (0, None)
         self.jobs.hooks["python_env.apply"] = K.apply_python_env
         self.lock = threading.Lock()
@@ -128,13 +133,23 @@ class App:
                     raise PVError("box must be x,y,w,h")
                 args += ["--box", d["box"]]
         if act == "final" and d.get("confirm"):
-            args += ["--confirm"]
+            args += ["--confirm"] + self.attempt_args(d, shot, ver, "final")
         if act == "look":
             for k in ("provider", "prompt", "seed", "steps", "strength", "by"):
                 if d.get(k) not in (None, ""):
                     args += ["--" + k, str(d[k])]
             args += self.consent_args(d) + self.reference_args(d)
+            args += self.attempt_args(d, shot, ver, "look")
         return {"job": self.jobs.submit_pv(f"{title}  {shot} {ver}", args, shot, d.get("after"))}
+
+    def attempt_args(self, d, shot, ver, kind, round_=None):
+        """Every look and final render is written down before it is queued, so a stopped one leaves a trace too."""
+        pid = d.get("provider") or "comfy_wan_vace"
+        prov = P.load_providers().get(pid) if kind == "look" else None
+        place = "render" if kind == "final" else "gpu" if not prov or P.describe(pid, prov)["local"] else "cloud" if prov["type"] == "cloud_http" else "remote"
+        rec = A.plan(shot, kind, ver, place, provider=pid if kind == "look" else None, reason=d.get("reason"), why=d.get("why"), by=d.get("by"), round_=round_,
+                     settings={k: d.get(k) for k in ("seed", "strength")} if kind == "look" else None)
+        return ["--attempt", rec["id"]]
 
     def reference_args(self, d):
         """Checked before queueing, so a still that cannot be used is reported in the app at once."""
@@ -168,10 +183,13 @@ class App:
                 if x not in (None, ""):
                     args += ["--" + k, str(x)]
             args += self.consent_args({**d, **v}) + self.reference_args({**d, **v})
-            queue.append((f"Look variant {i + 1}  {shot} {ver}", args))
+            queue.append((f"Look variant {i + 1}  {shot} {ver}", args, {**d, **v}))
         if not queue:
             raise PVError("add at least one variant")
-        return {"jobs": [self.jobs.submit_pv(title, args, shot) for title, args in queue]}
+        if (d.get("reason") or "none") not in A.REASONS:
+            raise PVError("choose a reason from the list")
+        together = A.new_round()
+        return {"jobs": [self.jobs.submit_pv(title, args + self.attempt_args(v, shot, ver, "look", together), shot) for title, args, v in queue]}
 
     def action_connector(self, d, confirm):
         a = d["action"]
@@ -300,6 +318,8 @@ def make_handler(app, port):
                 return self._send(200, production.board(app.workspace, app.shots()))
             if path == "/api/sequences":
                 return self._send(200, Q.overview())
+            if path == "/api/attempts":
+                return self._send(200, A.sequence_view(Q.read_sequence(q["sequence"][0])["id"]) if "sequence" in q else A.shot_view(app.shot(q["shot"][0])))
             if path == "/api/sequence":
                 return self._send(200, Q.view(q["id"][0]))
             m = re.fullmatch(r"/sequence-frame/([^/]+)/(E\d{3,})/(\d{1,7})", path)

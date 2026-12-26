@@ -41,6 +41,7 @@ class Manager:
         self.lanes = dict(DEFAULT_LANES, **(lanes or {}))
         self.lock = threading.RLock()
         self.procs = {}
+        self.ended = None        # called with every job that is over, however it ended
         self.hooks = {}          # name -> callable, run when a job with that "on_done" finishes OK
         self.jobs = {}
         try:
@@ -87,6 +88,7 @@ class Manager:
                 return False
             if j["status"] == "queued":
                 j["status"], j["ended"] = "cancelled", C.now()
+                self._over(j)
             elif j["status"] == "running" and jid in self.procs:
                 p = self.procs[jid]
                 j["status"] = "cancelled"
@@ -99,6 +101,13 @@ class Manager:
                     p.terminate()
             self._save()
             return True
+
+    def _over(self, j):
+        try:
+            if self.ended:
+                self.ended(j)
+        except Exception as e:                           # a record that cannot be written must not stop the queue
+            print("could not close the attempt record:", e, file=sys.stderr)
 
     def list(self):
         with self.lock:
@@ -132,6 +141,7 @@ class Manager:
                         deps = [self.jobs.get(d) for d in j["after"]]
                         if any(d and d["status"] in ("failed", "cancelled", "interrupted") for d in deps):
                             j["status"], j["ended"], j["note"] = "cancelled", C.now(), "a job it depends on did not finish"
+                            self._over(j)
                             continue
                         if any(d and d["status"] != "done" for d in deps):
                             continue
@@ -166,6 +176,7 @@ class Manager:
                 j["status"] = "done" if rc == 0 else "failed"
             j["rc"], j["ended"] = rc, C.now()
             self._save()
+        self._over(j)
         if rc == 0 and j.get("on_done") in self.hooks:
             try:
                 self.hooks[j["on_done"]]()
