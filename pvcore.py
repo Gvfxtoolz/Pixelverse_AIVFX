@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +61,23 @@ def sha256_file(path, chunk=1 << 22):
         for b in iter(lambda: f.read(chunk), b""):
             h.update(b)
     return h.hexdigest()
+
+
+_seen = {}
+
+
+def quick_sha(path):
+    """The hash for status pages, which refresh every few seconds: read again only when size or time changed.
+    Approvals and final renders never use it. They hash the file in full."""
+    s = os.stat(path)
+    key = (s.st_size, s.st_mtime_ns)
+    old = _seen.get(path)
+    if old and old[0] == key:
+        return old[1]
+    sha = sha256_file(path)
+    if time.time() - s.st_mtime > 2:       # a file written a moment ago may change again within the same time stamp
+        _seen[path] = (key, sha)
+    return sha
 
 
 # ------------------------------------------------------------------ layout
@@ -198,7 +216,6 @@ class Tx:
         self.lockfile = state_path(shot) + ".lock"
 
     def _take(self):
-        import time
         os.makedirs(os.path.dirname(self.lockfile), exist_ok=True)
         t0 = time.time()
         while True:
@@ -225,19 +242,32 @@ class Tx:
         except BaseException:
             _lock.release()
             raise
-        self.st = load_state(self.shot)
+        try:
+            self.st = self.load()
+        except BaseException:
+            self._drop()
+            raise
         return self.st
+
+    def load(self):
+        return load_state(self.shot)
+
+    def save(self):
+        save_state(self.st)
+
+    def _drop(self):
+        try:
+            os.remove(self.lockfile)
+        except OSError:
+            pass
+        _lock.release()
 
     def __exit__(self, et, ev, tb):
         try:
             if et is None:
-                save_state(self.st)
+                self.save()
         finally:
-            try:
-                os.remove(self.lockfile)
-            except OSError:
-                pass
-            _lock.release()
+            self._drop()
 
 
 def reserve_look_id(shot, ver):
@@ -249,9 +279,60 @@ def reserve_look_id(shot, ver):
 
 
 # ------------------------------------------------------------------ approval gates
-def live_sha(shot, ver):
+def live_sha(shot, ver, sha=sha256_file):
     p = blend_path(shot, ver)
-    return sha256_file(p) if os.path.exists(p) else None
+    return sha(p) if os.path.exists(p) else None
+
+
+# Sequence records are written by studio/sequences.py. Only what the final gate needs is read here.
+def film_dir():
+    return os.path.join(cfg()["_dir"], "Sequences")
+
+
+_records = {}
+
+
+def sequence_records():
+    """Every readable sequence record, and the names of those that cannot be read."""
+    good, bad = [], []
+    root = film_dir()
+    for n in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        p = os.path.join(root, n, "sequence.json")
+        if n.startswith(".") or not os.path.isfile(p):
+            continue
+        try:
+            s = os.stat(p)
+            key = (s.st_size, s.st_mtime_ns)
+            if _records.get(p, (None,))[0] != key:
+                with open(p, encoding="utf-8") as f:
+                    _records[p] = (key, json.load(f))
+            good.append(_records[p][1])
+        except (OSError, ValueError):
+            bad.append(n)
+    return good, bad
+
+
+def sequence_info(shot):
+    """What the shot's sequence says about it, or None. 'holds' keep it out of final rendering."""
+    good, bad = sequence_records()
+    for q in good:
+        for group in ("shots", "omitted"):
+            for e in q[group]:
+                if (e.get("shot") or "").casefold() != shot.casefold():
+                    continue
+                holds = []
+                if group == "omitted":
+                    holds.append("the shot is no longer in the edit")
+                elif not e["frames"]["confirmed"]:
+                    holds.append("frame range not confirmed")
+                if e["pending"]:
+                    holds.append("changes not reviewed: " + ", ".join(p["what"] for p in e["pending"]))
+                return {"id": q["id"], "name": q["name"], "number": e["number"], "description": e["description"],
+                        "requirement": e["requirement"], "frames": e["frames"], "holds": holds}
+    if bad:       # it might be in there, so it is not released
+        return {"id": bad[0], "name": "", "number": "", "description": "", "requirement": "", "frames": None,
+                "holds": ["cannot read the sequence record " + ", ".join(bad)]}
+    return None
 
 
 def movie_abs(rec):
@@ -266,10 +347,12 @@ def _valid_approval(st, gate, ver, **must):
     return None
 
 
-def gate_status(shot, ver, st=None):
-    """Computed on every call from the files on disk, so a changed scene or preview reopens review by itself."""
+def gate_status(shot, ver, st=None, full=False):
+    """Computed on every call from the files on disk, so a changed scene or preview reopens review by itself.
+    full: hash every file again, as approvals and final renders must."""
     st = st or load_state(shot)
-    live = live_sha(shot, ver)
+    sha = sha256_file if full else quick_sha
+    live = live_sha(shot, ver, sha)
     g = {"version": ver, "scene_sha256": live, "scene": {}, "look": {}, "open_notes": 0, "released": False, "reasons": []}
     g["open_notes"] = sum(1 for n in st["notes"] if n["version"] == ver and n["status"] == "open")
 
@@ -284,7 +367,7 @@ def gate_status(shot, ver, st=None):
         s["detail"] = "the .blend changed after the blockout was rendered; re-render the blockout"
     else:
         mp = os.path.join(shot_dir(shot), bo["movie"])
-        cur = sha256_file(mp) if os.path.exists(mp) else None
+        cur = sha(mp) if os.path.exists(mp) else None
         if cur != bo["movie_sha256"]:
             s["state"] = "stale_preview"
             s["detail"] = "the blockout movie file changed or is missing"
@@ -304,7 +387,7 @@ def gate_status(shot, ver, st=None):
 
     def _look_ok(l):
         mp = os.path.join(shot_dir(shot), l["movie"])
-        return l["scene_sha256"] == live and os.path.exists(mp) and sha256_file(mp) == l["movie_sha256"]
+        return l["scene_sha256"] == live and os.path.exists(mp) and sha(mp) == l["movie_sha256"]
 
     lk["variants"] = [{"id": l["id"], "time": l["time"], "movie": l["movie"], "movie_sha256": l["movie_sha256"], "frames": l["frames"],
                        "size": l["size"], "provider": l.get("provider", "comfy_wan_vace"), "settings": l["settings"],
@@ -343,11 +426,15 @@ def gate_status(shot, ver, st=None):
             g["reasons"].append(f"scene gate: {s.get('state')}")
         if lk.get("state") != "approved":
             g["reasons"].append(f"look gate: {lk.get('state')}")
+    g["sequence"] = sequence_info(shot)
+    if g["sequence"] and g["sequence"]["holds"]:
+        g["released"] = False
+        g["reasons"] += [f"sequence {g['sequence']['id']}: {x}" for x in g["sequence"]["holds"]]
     return g
 
 
 def require_scene_approved(shot, ver):
-    g = gate_status(shot, ver)
+    g = gate_status(shot, ver, full=True)
     if g["scene"].get("state") != "approved":
         raise PVError(f"{shot} {ver}: scene gate is '{g['scene'].get('state')}'. Render the blockout and get the director's approval first "
                       f"(python pv.py review {shot}).")
@@ -355,7 +442,7 @@ def require_scene_approved(shot, ver):
 
 
 def require_released(shot, ver):
-    g = gate_status(shot, ver)
+    g = gate_status(shot, ver, full=True)
     if not g["released"]:
         raise PVError(f"{shot} {ver} is NOT released for final rendering: " + "; ".join(g["reasons"]))
     return g
@@ -407,7 +494,7 @@ def resolve_note(shot, nid, in_ver):
 def approve(shot, ver, gate, by, ignore_notes=False, look_id=None):
     if not by.strip():
         raise PVError("approval needs the director's name (--by)")
-    g = gate_status(shot, ver)
+    g = gate_status(shot, ver, full=True)
     part = g["scene"] if gate == "scene" else g["look"]
     st0 = load_state(shot)
     if gate == "look" and look_id:

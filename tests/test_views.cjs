@@ -44,6 +44,7 @@ vm.runInNewContext(code+String.raw`
   globalThis.selected=SV;
   globalThis.keep=keep;
 `,sandbox);
+process.exitCode = 1;                                // a check that never finishes must not look like a pass
 setImmediate(async ()=>{
   assert.match(nodes["#view"].text,/Save brief/);
   const brief={id:7,body:"Keep sign",route:"Hybrid",budget:"Offline",recorded:"2026-12-21"};
@@ -155,7 +156,57 @@ setImmediate(async ()=>{
   assert.match(page("approved","no_preview",0),/ready to render/); assert.doesNotMatch(page("approved","no_preview",0),/locked until gate 1/);
   assert.match(page("approved","no_preview",0,true),/48 frames 960×540/);
 
+  sandbox.location.hash = "#/home";
+  // Rough edit intake: every row waits for a named person, and the shots page shows what holds a shot back.
+  const kinds = {face:"Hero face touch-up",full_cg:"Full CG replacement"};
+  const cut = (id,extra) => ({id,start:(id-1)*10,end:id*10,number:"",description:"",requirement:"",treatments:null,given:null,split:false,filled:"",status:"draft",by:"",flags:[],...extra});
+  const intake = (rows,changes=null) => ({id:"E001",path:"D:/edit/SQ010.mov",status:"draft",error:"",frames:20,fps:"24",size:[64,36],timecode:"",cuts:{by:"picture"},list:[],issues:["Numbers skipped"],rows,changes});
+  const planned = extra => ({uid:"S001",number:"010/A",shot:null,exists:false,description:"Lab",requirement:"",treatments:null,parts:[[0,10]],plates:[],pending:[],warnings:[],
+    frames:{count:10,measured:10,given:null,basis:"measured from edit",confirmed:null},...extra});
+  const sequence = extra => ({id:"SQ010",name:"Lab",rev:4,treatments:["full_cg"],active:null,reel:"R01",reels:[{id:"R01",name:"Reel 1"}],kinds,shots:[],omitted:[],edits:[],history:[],intake:null,...extra});
+  const draw = (q,busy=[]) => { const el=new Element("div"); sandbox.views.sequence.draw(el,{q,busy},"SQ010"); return el; };
+  const waitingRows = draw(sequence({intake:intake([cut(1,{number:"010/A",filled:"list order",flags:["12 frames given, the cut has 10"]}),cut(2,{status:"confirmed",number:"020",by:"Sup"})])}));
+  assert.match(waitingRows.text,/1 of 2 rows still need a person's decision/); assert.match(waitingRows.text,/filled in list order, check the picture/);
+  assert.match(waitingRows.text,/12 frames given/); assert.equal(button(waitingRows,"Create the shots"),null);
+  button(waitingRows,"Continue confirming").onclick();
+  const dialog = nodes["#modal"], asked = () => sent.filter(([url])=>url==="/api/sequences");
+  assert.match(dialog.text,/Cut 1 of 2/); assert.equal(find(dialog,e=>e.placeholder==="exactly as burned in").value,"010/A");
+  await button(dialog,"Confirm").onclick();
+  assert.equal(asked().length,0);                    // no name, nothing sent
+  find(dialog,e=>e.placeholder==="your name").value="Sup";
+  await button(dialog,"Confirm").onclick();
+  const row = asked()[0][1];
+  assert.equal(row.action,"row_save"); assert.equal(row.rev,4); assert.equal(row.row,1); assert.equal(row.by,"Sup"); assert.equal(row.number,"010/A"); assert.equal(row.treatments,null);
+  // Text typed over an older version stays refused, however often Save is pressed.
+  const answer = sandbox.fetch;
+  sandbox.fetch = async (url,options) => { const r = await answer(url,options), b = options.body && JSON.parse(options.body);
+    return url==="/api/sequences" && b ? {ok:b.rev===9,statusText:"",json:async()=>({error:"this sequence was changed elsewhere"})} : url.startsWith("/api/sequence?") ? {ok:true,json:async()=>sequence({rev:9})} : r; };
+  const older = draw(sequence({shots:[planned()]})), before = asked().length;
+  button(older,"Change…").onclick(); await settle();
+  find(dialog,e=>e.placeholder==="your name").value="Sup";
+  for (const press of [1,2,3]) { await button(dialog,"Save").onclick(); assert.equal(dialog.hidden,false); assert.equal(asked().length,before+press); }
+  assert.deepEqual(asked().slice(before).map(([,b])=>b.rev),[4,4,4]);
+  sandbox.fetch = answer;
+  const change = {added:["010/A"],returned:[],removed:["050"],moved:[],retimed:[],redescribed:[],unchanged:3};
+  const decided = draw(sequence({active:"E001",intake:intake([cut(1,{status:"confirmed"})],change)}));
+  assert.match(decided.text,/No longer in the edit: 050/); assert.match(decided.text,/Unchanged: 3/); assert.ok(button(decided,"Use this edit"));
+  const list = draw(sequence({shots:[planned(),planned({uid:"S002",number:"020",shot:"SH020",exists:true,pending:[{what:"retimed",from:"E002"}],frames:{count:8,given:8,measured:8,basis:"given, matches the edit",confirmed:{by:"Sup"}}})],omitted:[planned({number:"030"})]}));
+  assert.match(list.text,/10 {2,}not confirmed/); assert.match(list.text,/retimed \(E002\)/); assert.match(list.text,/no longer in the edit/); assert.match(list.text,/not linked/);
+  const film = new Element("div");
+  sandbox.views.sequences.draw(film,{treatments:kinds,reels:[{id:"R01",name:"Reel 1",sequences:[{id:"SQ010",name:"Lab",treatments:["face"],shots:7,unconfirmed:2,to_review:0,omitted:0,intake:null},{id:"SQ020",name:"record cannot be read",broken:true}]}]});
+  const reading = {id:"SQ030",name:"",treatments:[],shots:0,unconfirmed:0,to_review:0,omitted:0,intake:{id:"E001",status:"reading",rows:0,left:0}};
+  for (const [busy,says] of [[["Read rough edit  SQ030 E001"],/reading the edit/],[["Read rough edit  SQ030 E002"],/the edit has not been read/]]) {
+    const el = new Element("div"); sandbox.views.sequences.draw(el,{treatments:kinds,reels:[{id:"R01",name:"Reel 1",sequences:[reading]}],busy}); assert.match(el.text,says);
+  }
+  assert.match(film.text,/2 without a confirmed frame range/); assert.match(film.text,/record cannot be read/);
+  const v5 = version("v005"), heldPage = new Element("div");
+  v5.gates = {open_notes:1,released:false,scene:{state:"approved"},look:{state:"approved"},sequence:{id:"SQ010",name:"Lab",number:"010/A",description:"Lab",requirement:"",frames:{count:10},holds:["frame range not confirmed"]}};
+  sandbox.views.shot.draw(heldPage,{S:{versions:[v5],notes:[],frame_start:1,frame_end:48,fps:24},jobs:[],plans:[]},"T5");
+  assert.match(heldPage.text,/Held back from final render: frame range not confirmed/); assert.match(heldPage.text,/The sequence still holds this shot back/);
+  assert.match(heldPage.text,/renders 48 frames, the sequence has 10/); assert.match(heldPage.text,/Both gates are already approved/); assert.equal(button(heldPage,"Start…").disabled,"");
+
   // Repeat requests must not wait for each other in the browser.
   assert.ok(sent.length); assert.ok(sent.every(([,,cache])=>cache==="no-store"));
-  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock, records, setup, page loading, approval, references, upload consent and gate texts");
+  process.exitCode = 0;
+  console.log("PASS offline view contracts for workspace, plan, history, Bridge, stock, records, setup, page loading, approval, references, upload consent, gate texts and sequence intake");
 });

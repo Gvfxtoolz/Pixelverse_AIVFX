@@ -501,6 +501,9 @@ def cmd_final(a):
     print(f"[pv] {a.shot} {ver} is released by {g['scene']['approval']['by']} (scene) and {g['look']['approval']['by']} (look).")
     print(f"[pv] plan: EXR {s['final_w']}x{s['final_h']} @ {s['final_samples']} spp -> {est}; verify; guides; AI at "
           f"{C.cfg()['comfy']['ai_width']}x{C.cfg()['comfy']['ai_height']} with the approved look settings; upscale to {s['final_w']}x{s['final_h']}")
+    q, n = g["sequence"], s["frame_end"] - s["frame_start"] + 1
+    if q and q["frames"]["count"] != n:
+        print(f"[pv] WARNING: this renders {n} frames, but sequence {q['id']} has {q['frames']['count']} for {q['number']}.")
     if not a.confirm:
         print("[pv] dry run. Add --confirm to start.")
         return
@@ -509,6 +512,16 @@ def cmd_final(a):
     cmd_guides(argparse.Namespace(shot=a.shot, version=ver, kind="final"))
     print("[pv] final EXRs and guides are done. Re-running the AI pass on the final guides with the approved look settings "
           "and the 4K upscale are the remaining steps (see README: 'Final'); they were not run in the test build.")
+
+
+def cmd_sequence_edit(a):
+    from studio import sequences
+    sequences.scan_edit(a.sequence, a.edit)
+
+
+def cmd_sequence_plate(a):
+    from studio import sequences
+    sequences.scan_plate(a.sequence, a.uid, a.plate)
 
 
 def main():
@@ -571,6 +584,10 @@ def main():
     add("status", cmd_status)
     p = add("review", cmd_review, ver=False)
     p.add_argument("--port", type=int, default=8765); p.add_argument("--open", action="store_true")
+    p = sp.add_parser("sequence-edit", help="read a rough edit registered in the app")
+    p.add_argument("sequence"); p.add_argument("edit"); p.set_defaults(fn=cmd_sequence_edit)
+    p = sp.add_parser("sequence-plate", help="read a plate registered in the app")
+    p.add_argument("sequence"); p.add_argument("uid"); p.add_argument("plate"); p.set_defaults(fn=cmd_sequence_plate)
     p = add("final", cmd_final)
     p.add_argument("--confirm", action="store_true")
     a = ap.parse_args()

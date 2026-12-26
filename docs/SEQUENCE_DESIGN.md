@@ -1,11 +1,11 @@
 # Sequence design: consistent AI looks, approvals and re-render control
 
-Draft 9, 2026-12-26. Based on commit 0d8a73e (v0.2.0-alpha.6). Phase 0 (four
-fixes, section 5) is coded and tested, not released. None of the
-sequence features are built. Draft 6 adds the agent team, the two routes, cameras,
+Draft 10, 2026-12-26. Based on commit 0d8a73e (v0.2.0-alpha.6). Phase 0 (four
+fixes, section 5) and phase 1 (reels, sequences, rough edit intake, plates) are
+coded and tested, not released. No other sequence feature is built. Draft 6 adds the agent team, the two routes, cameras,
 identity items and cloud consent (4.9 to 4.14). Draft 7 designs two footage paths,
 local-only and consent-based cloud, and leaves the choice open (4.13). Draft 8
-records the consent fix in the app (4.13). Draft 9 records the API key fix (4.13).
+records the consent fix in the app (4.13). Draft 9 records the API key fix (4.13). Draft 10 records phase 1 (section 5).
 
 Labels used below:
 
@@ -76,7 +76,7 @@ numbers refer to section 7.
 
 ### 2.2 Problems that affect this design
 
-Items 1, 2, 6 and 8 describe the committed alpha.6. **All four are fixed locally**;
+Items 1, 2, 6, 8 and 9 describe the released alpha.6. **All five are fixed locally**;
 section 5 says how.
 
 1. **The reference still is ignored in the app.** The AI look screen sends it
@@ -106,7 +106,8 @@ section 5 says how.
    approval dialog read the version when Approve was clicked, not when it opened.
 9. **Every shot is rechecked every 3 seconds.** The app polls `/api/overview`,
    which hashes each shot's latest scene, blockout and looks in full. The cost
-   grows with shot count and file size. It has not been measured.
+   grows with shot count and file size. **Fixed in phase 1.** With 60 shots and
+   three 8 MB files each, one recheck took 2.6 seconds in full and 0.01 with reuse.
 
 ### 2.3 Treatments
 
@@ -765,6 +766,21 @@ needs accounts and spending, so it waits for the owner's approval.
 
 Each phase needs approval before coding and must keep the existing suite green.
 
+**Phase 1 is coded and passed EnT's checks from source, not released.** It follows 4.1, with these limits and choices:
+
+- Cuts come from picture changes or a CMX 3600 EDL. XML, AAF and OTIO are not
+  read. Shot lists must be CSV, not Excel files. AAF would need a new library.
+- A given frame count that matches the cut is confirmed with the row, unless the
+  shot is split or retimed. Every other count needs its own confirmation.
+- Changed shots reopen through a "changes not reviewed" hold on final render.
+  Their scene and look approvals stay as they are.
+- A shot dropped from the edit stays listed and is held back from final render.
+- If a sequence record cannot be read, no shot is released for final render.
+- An existing shot is never linked by name alone. A person links it.
+- Status pages reuse a file's hash until its size or time changes. Approvals and
+  final renders always hash the files in full.
+- Plates are checked when registered, not again later. Phase 7 needs a recheck.
+
 **Phase 0 is done, not released:**
 
 - The app passes the reference still to every look job. A missing file, or a
@@ -779,7 +795,7 @@ Each phase needs approval before coding and must keep the existing suite green.
 | Phase | Work | Done when |
 |---|---|---|
 | 0 (coded) | Fix 2.2 items 1, 2, 6 and 8 | The chosen reference reaches the job and is recorded; note overrides are recorded; no old page or button remains usable during loading |
-| 1 | Reels, sequences, rough edit intake, plates | Sequences of 1, 7 and 60 shots work; an edit without frame counts can be taken in; old workspaces behave as before |
+| 1 (coded) | Reels, sequences, rough edit intake, plates | Sequences of 1, 7 and 60 shots work; an edit without frame counts can be taken in; old workspaces behave as before |
 | 2 | Attempt ledger and cap | Parallel, failed, cancelled and command-line jobs are counted correctly; the cap holds |
 | 3 | Look packages, exceptions, sequence look approval | Changing one shot reopens only that shot and the sequence |
 | 4 | A/B panel | Order and frames match at every cut; 1:1 frames equal the source |
@@ -809,9 +825,8 @@ Phase 5 carries the most technical risk. A short trial before phase 3 would show
 whether long shots and cross-shot consistency are achievable with the current
 model. It uses GPU time, so it needs the owner's agreement.
 
-Phase 1 must also measure and reduce the 3-second recheck (2.2 item 9) before
-large sequences are used. One option is to rehash only when a file's size or
-modified time changes, with a full check always made at approval and export.
+The 3-second recheck (2.2 item 9) was measured and reduced in phase 1. Export
+must also hash in full when it is built.
 
 ## 6. Live checks to propose to EnT
 

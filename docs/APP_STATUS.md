@@ -1,5 +1,39 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## Unreleased • Reels, sequences and rough edit intake (2026-12-26)
+
+Not released or built yet. Phase 1 of SEQUENCE_DESIGN.md. How to use it
+is in STUDIO_GUIDE.md.
+
+* New **Sequences** page: reels, ordered sequences, treatments, and rough edits
+  with suggested cuts. A named person decides every row before shots are created.
+* CSV shot lists and CMX 3600 edit lists can fill in or cut the rows.
+* A newer edit lists what changed and reopens only those shots.
+* Original plates can be registered. Client files are only read.
+* A shot in a sequence stays out of final render while its frame range is not
+  confirmed, a change is not reviewed, or it is no longer in the edit. Shots
+  without a sequence behave as before.
+* The 3-second status check no longer rereads unchanged files. A test with 60 shots
+  went from 2.6 to 0.01 seconds. Approvals and final renders still read them in full.
+
+Developer checks: Studio 99/99 before and after. Unittest discovery 47/47 before
+and 70/70 after. Offline view checks passed before and after, and now fail if they
+stop early. Sequences of 1, 7 and 60 generated shots went through intake with exact
+frame numbers. One seven-shot intake was clicked through in the built-in browser.
+
+EnT checked it from source on a test copy, with generated media. Nine of ten checks
+passed. One failed: after a refused save, pressing Save again in the older window
+overwrote newer text. An outdated dialog now stays refused until it is reopened.
+Also fixed: likely missed cuts are pointed out, a stopped read no longer shows as
+running, the queue link is readable, and messages no longer block a dialog's buttons.
+EnT rechecked these fixes from source and all passed.
+A generated 10-minute 1080p movie took 11 to 49 seconds to read.
+
+Not run: a real client edit, shot list, EDL or plate; camera EXR or DPX files (only
+small generated ones); ProRes, MXF or movies with sound; an installed or portable build. Not
+supported: XML, AAF, OTIO and Excel files, or reading burned-in text automatically.
+Dissolves and cuts between similar pictures can be missed and need correcting by hand.
+
 ## Unreleased • Shot page: faster unlock and clearer gate texts (2026-12-26)
 
 Not released or built yet.

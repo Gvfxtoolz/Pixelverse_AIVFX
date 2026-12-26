@@ -57,7 +57,7 @@ async function render(force) {
   if (!force && LOADING) return;                    // the 3-second refresh never overtakes a page change
   const r = route(), v = $("#view"), page = r.name + "|" + r.arg, seq = LOADING = ++SEQ;
   if (force || page !== PAGE) v.inert = true;
-  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name || (a.dataset.r === "dashboard" && ["shot", "variants"].includes(r.name))));
+  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name || (a.dataset.r === "dashboard" && ["shot", "variants"].includes(r.name)) || (a.dataset.r === "sequences" && r.name === "sequence")));
   $("#section").textContent = r.arg || ({home:"Workspace", dashboard:"Shots", library:"Asset library"})[r.name] || r.name;
   if (page !== PAGE) { v.replaceChildren(h("p", { class: "dim", role: "status" }, "Loading…")); PAGE = page; }
   const fn = VIEWS[r.name] || VIEWS.home;
@@ -190,6 +190,223 @@ VIEWS.production = {
   }
 };
 
+/* ------------------------------------------------------------------ reels, sequences and rough edit intake */
+const NAME_KEY = "pv_by";
+function nameField() {
+  let value = ""; try { value = localStorage.getItem(NAME_KEY) || ""; } catch (e) {}
+  const el = h("input", { type: "text", class: "full", maxlength: 80, placeholder: "your name", value, "aria-label": "Your name" });
+  return { el, get: () => { const v = el.value.trim(); if (!v) throw new Error("enter your name first"); try { localStorage.setItem(NAME_KEY, v); } catch (e) {} return v; } };
+}
+function treatmentField(kinds, value, inherited) {
+  const own = inherited ? h("input", { type: "checkbox", checked: value === null }) : null;
+  const boxes = Object.entries(kinds).map(([k, label]) => [k, label, h("input", { type: "checkbox", checked: ((value === null ? inherited : value) || []).includes(k) })]);
+  const sync = () => boxes.forEach(([, , b]) => { b.disabled = !!own && own.checked; });
+  if (own) own.onchange = sync;
+  sync();
+  return { el: h("div", { class: "seg" }, own ? h("label", {}, own, "As set for the sequence") : null, boxes.map(([, label, b]) => h("label", {}, b, label))),
+    get: () => own && own.checked ? null : boxes.filter(([, , b]) => b.checked).map(([k]) => k) };
+}
+const kindNames = (kinds, list) => list.map(k => kinds[k]).join(", ") || "No treatment chosen";
+/* Every change names the version of the sequence that was on screen, and returns the new one. After a refusal that
+   version is not updated: a dialog that shows old text stays refused until it is opened again. */
+async function changeSequence(q, action, body = {}) {
+  try { await api("/api/sequences", { action, id: q.id, rev: q.rev, ...body }); }
+  catch (e) { if (e.message.includes("changed elsewhere")) render(true); throw e; }
+  const next = await api("/api/sequence?id=" + encodeURIComponent(q.id));
+  await render(true);
+  return next;
+}
+const changeFilm = async (action, body) => { await api("/api/sequences", { action, ...body }); await render(true); };
+/* A small form: fields are [key, label, element or {el, get}]. The dialog stays open when something is refused. */
+function askFor(title, intro, fields, label, fn) {
+  modal(title, h("div", {}, intro ? h("p", { class: "dim" }, intro) : null, fields.map(([, name, c]) => [h("label", {}, name), c.el || c])),
+    [{ label: "Cancel" }, { label, cls: "pri", fn: async () => {
+      try { await fn(Object.fromEntries(fields.map(([key, , c]) => [key, c.get ? c.get() : c.value.trim()]))); } catch (e) { toast(e.message, true); return false; }
+    } }]);
+}
+const line = (value = "", limit = 100, placeholder = "") => h("input", { type: "text", class: "full", maxlength: limit, value, placeholder });
+const area = (value, limit) => h("textarea", { rows: 2, maxlength: limit, value });
+const pathOf = (id, placeholder, kind) => { const el = pathField(id, placeholder, kind); return { el, get: () => find1(el).value.trim() }; };
+const find1 = el => el.tag === "input" || el.tagName === "INPUT" ? el : [...el.children].map(find1).find(Boolean);
+const frameUrl = (q, e, n) => `/sequence-frame/${encodeURIComponent(q.id)}/${e.id}/${n}?t=${encodeURIComponent(T)}`;
+const middle = r => Math.floor((r.start + r.end - 1) / 2);
+
+VIEWS.sequences = {
+  async load() {
+    const [film, jobs] = await Promise.all([api("/api/sequences"), api("/api/jobs")]);
+    return { ...film, busy: jobs.filter(j => ["queued", "running"].includes(j.status)).map(j => j.title) };
+  },
+  draw(v, { reels, treatments, busy = [] }) {
+    v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, "Reels and sequences"), h("p", { class: "sub" }, "Take in a rough edit for each sequence, confirm its shots, then link them to Studio shots.")),
+      uiButton("+ New reel", () => { const name = line("", 60, "Reel 1"); askFor("New reel", null, [["name", "Reel name", name]], "Add reel", b => changeFilm("reel_add", b)); }, "pri")));
+    if (!reels.length) { v.append(h("div", { class: "empty" }, h("h3", {}, "No reels yet"), h("p", {}, "Shots that are not in a sequence keep working as before."))); return; }
+    reels.forEach((r, i) => {
+      const add = () => {
+        const kinds = treatmentField(treatments, []);
+        askFor("New sequence in " + r.name, null, [["id", "Code (letters, digits, - and _; cannot be changed later)", line("", 24, "SQ010")], ["name", "Name", line("", 100, "Science lab")],
+          ["treatments", "Treatment", kinds], ["by", "Your name", nameField()]], "Add sequence", b => changeFilm("sequence_add", { reel: r.id, ...b }));
+      };
+      v.append(h("div", { class: "card", style: "margin-bottom:14px;overflow:auto" }, h("div", { class: "row sp" }, h("h3", {}, r.name), h("div", { class: "row" },
+        h("button", { class: "sm", disabled: !i, "aria-label": "Move " + r.name + " up", onclick: () => guard(() => changeFilm("reel_move", { reel: r.id, step: -1 })) }, "↑"),
+        h("button", { class: "sm", disabled: i === reels.length - 1, "aria-label": "Move " + r.name + " down", onclick: () => guard(() => changeFilm("reel_move", { reel: r.id, step: 1 })) }, "↓"),
+        uiButton("Rename", () => askFor("Rename reel", null, [["name", "Reel name", line(r.name, 60)]], "Save", b => changeFilm("reel_rename", { reel: r.id, ...b })), "sm"),
+        r.sequences.length ? null : uiButton("Remove", () => changeFilm("reel_remove", { reel: r.id }), "sm"), uiButton("+ New sequence", add, "sm"))),
+        !r.sequences.length ? h("p", { class: "dim" }, "No sequences in this reel.") : h("table", {}, h("thead", {}, h("tr", {}, ["Sequence", "Treatment", "Shots", "State", "Order"].map(t => h("th", {}, t)))),
+          h("tbody", {}, r.sequences.map((s, n) => h("tr", {}, h("td", {}, s.broken ? s.id : h("a", { href: "#/sequence/" + encodeURIComponent(s.id), style: "color:inherit" }, s.id + (s.name ? " · " + s.name : ""))),
+            s.broken ? h("td", { colspan: 3, class: "err" }, s.name) : [h("td", {}, kindNames(treatments, s.treatments)), h("td", {}, s.shots),
+              h("td", {}, h("div", { class: "row" }, s.intake ? badge("awaiting_review", intakeText(s.intake, busy.some(t => t.endsWith(`  ${s.id} ${s.intake.id}`)))) : null, s.unconfirmed ? badge("awaiting_review", s.unconfirmed + " without a confirmed frame range") : null,
+                s.to_review ? badge("reopened", s.to_review + " with changes to review") : null, s.omitted ? badge("missing", s.omitted + " no longer in the edit") : null,
+                s.shots && !s.intake && !s.unconfirmed && !s.to_review && !s.omitted ? badge("ready", "shots confirmed") : null, !s.shots && !s.intake ? h("span", { class: "dim" }, "no edit yet") : null))],
+            h("td", {}, h("div", { class: "row" }, h("button", { class: "sm", disabled: !n, "aria-label": "Move " + s.id + " up", onclick: () => guard(() => changeFilm("sequence_move", { id: s.id, step: -1 })) }, "↑"),
+              h("button", { class: "sm", disabled: n === r.sequences.length - 1, "aria-label": "Move " + s.id + " down", onclick: () => guard(() => changeFilm("sequence_move", { id: s.id, step: 1 })) }, "↓")))))))));
+    });
+  }
+};
+const intakeText = (i, busy) => i.status === "reading" ? (busy ? "reading the edit" : "the edit has not been read") : i.status === "failed" ? "the edit could not be read" : i.left ? `${i.left} of ${i.rows} rows to confirm` : "edit ready to apply";
+
+VIEWS.sequence = {
+  async load(id) { const [q, jobs] = await Promise.all([api("/api/sequence?id=" + encodeURIComponent(id)), api("/api/jobs")]);
+    return { q, busy: jobs.filter(j => ["queued", "running"].includes(j.status) && j.title.includes("  " + id + " ")).map(j => j.title) }; },
+  draw(v, { q, busy }) {
+    const settings = () => {
+      const reel = h("select", { class: "full" }, q.reels.map(r => h("option", { value: r.id, selected: r.id === q.reel }, r.name))); reel.value = q.reel;
+      askFor(q.id + " settings", "Changing the treatment reopens every shot that uses the sequence's treatment.", [["name", "Name", line(q.name)], ["reel", "Reel", reel],
+        ["treatments", "Treatment", treatmentField(q.kinds, q.treatments)], ["by", "Your name", nameField()]], "Save", b => changeSequence(q, "sequence_settings", b));
+    };
+    const edit = () => askFor(q.active ? "Take in a newer edit" : "Take in a rough edit",
+      "The movie stays where it is. Studio reads it once and makes a silent review copy in this workspace. Nothing is uploaded.",
+      [["path", "Rough edit movie", pathOf("sq-edit", "D:/editorial/SQ010_v001.mov", "movie")], ["by", "Your name", nameField()]], "Read edit", b => changeSequence(q, "edit_add", b));
+    v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, q.id, q.name ? " · " + q.name : ""), h("p", { class: "sub" }, kindNames(q.kinds, q.treatments))),
+      h("div", { class: "row" }, h("button", { onclick: () => go("#/sequences") }, "← All sequences"), uiButton("Settings", settings), q.intake ? null : uiButton(q.active ? "Take in a newer edit" : "Take in a rough edit", edit, "pri"))));
+    if (q.intake) v.append(intakeCard(q, q.intake, busy.filter(t => t.endsWith(" " + q.intake.id))));
+    v.append(shotsCard(q, busy));
+    if (q.edits.length) v.append(h("details", { class: "brief" }, h("summary", {}, "Edits"), q.edits.map(e => h("p", {}, badge(e.status === "active" ? "approved" : "", e.status === "active" ? "in use" : e.status), ` ${e.id} · ${e.path}`,
+      e.frames ? ` · ${e.frames} frames` : "", h("span", { class: "dim" }, ` · ${e.by}, ${new Date(e.time).toLocaleString()}`)))));
+    v.append(h("details", { class: "brief" }, h("summary", {}, "History"), q.history.map(x => h("p", {}, h("span", { class: "dim" }, new Date(x.time).toLocaleString() + (x.by ? " · " + x.by : "")), " ", x.msg))));
+  }
+};
+
+function intakeCard(q, e, busy) {
+  const named = (action, body) => changeSequence(q, action, body);
+  const discard = () => askFor("Discard " + e.id + "?", "The rows typed for this edit are no longer used. The movie and the current shots are not touched.", [["by", "Your name", nameField()]], "Discard edit", b => named("edit_discard", { edit: e.id, ...b }));
+  const card = (...kids) => h("div", { class: "card", style: "margin-bottom:14px;overflow:auto" }, h("div", { class: "row sp" }, h("h3", {}, `Intake ${e.id} · ${e.path.split(/[\\/]/).pop()}`), uiButton("Discard", discard, "sm")), ...kids);
+  if (e.status === "reading") return card(h("p", {}, busy.length ? "Reading the movie: making a review copy and looking for cuts." : "The movie has not been read. The job was stopped or is about to start."),
+    h("a", { href: "#/queue" }, "Open queue"), " ", busy.length ? null : uiButton("Read again", () => named("edit_retry", { edit: e.id }), "sm"));
+  if (e.status === "failed") return card(h("p", { class: "err" }, e.error), uiButton("Try again", () => named("edit_retry", { edit: e.id })));
+  const left = e.rows.filter(r => r.status === "draft"), untouched = left.length === e.rows.length;
+  const open = r => rowDialog(q, e, r);
+  const tools = h("div", { class: "row", style: "margin:10px 0" },
+    left.length ? h("button", { class: "pri", onclick: () => open(left[0]) }, untouched ? "Start confirming" : "Continue confirming") : null,
+    uiButton("Add shot list (CSV)", () => askFor("Add a shot list", "Save the spreadsheet as CSV with a heading row. It needs a Shot column. Description, Requirement and Frames are used if they are there. Excel files are not read directly.",
+      [["path", "Shot list", pathOf("sq-list", "D:/editorial/SQ010_shots.csv", "list")], ["by", "Your name", nameField()]], "Read list", b => named("list_add", { edit: e.id, ...b }))),
+    h("button", { disabled: !untouched, onclick: () => askFor("Use an edit list for the cuts", "CMX 3600 EDL only. XML, AAF and OTIO are not supported yet. This replaces the suggested cuts.",
+      [["path", "Edit list", pathOf("sq-edl", "D:/editorial/SQ010_v001.edl", "edl")], ["start", "Timecode of the movie's first frame (empty = the first event)" + (e.timecode ? `. The movie says ${e.timecode}` : ""), line("", 11, "01:00:00:00")], ["by", "Your name", nameField()]],
+      "Use edit list", b => named("cuts_edl", { edit: e.id, ...b })) }, "Use edit list (EDL)"),
+    h("button", { disabled: !untouched, onclick: () => { const t = h("input", { type: "number", class: "full", min: 0.02, max: 0.95, step: 0.01, value: e.cuts.threshold || 0.3 });
+      askFor("Suggest cuts from the picture", "A lower value finds more cuts. Dissolves are often missed, so correct them by hand.", [["threshold", "Picture change needed for a cut", { el: t, get: () => Number(t.value) }]], "Suggest again", b => named("cuts_picture", { edit: e.id, ...b })); } }, "Suggest cuts again"));
+  const thumb = r => persistent(`sqi:${q.id}:${e.id}:${middle(r)}`, () => h("img", { src: frameUrl(q, e, middle(r)), alt: "Frame " + (middle(r) + 1), loading: "lazy", style: "width:150px;display:block;border-radius:4px" }));
+  return card(h("p", { class: "dim" }, `${e.frames} frames at ${rateText(e.fps)} fps, ${e.size.join("×")} · ${e.rows.length} ${e.rows.length === 1 ? "cut" : "cuts"} ${e.cuts.by === "edl" ? "from the edit list" : "suggested from picture changes"}`),
+    e.issues.map(x => h("div", { class: "warnbox" }, x)), tools,
+    left.length ? h("p", {}, `${left.length} of ${e.rows.length} ${e.rows.length === 1 ? "row still needs" : "rows still need"} a person's decision.`) : applyBox(q, e),
+    h("table", {}, h("thead", {}, h("tr", {}, ["Cut", "Picture", "Shot number", "Description and requirement", "Frames", "Check", "Decision"].map(t => h("th", {}, t)))),
+      h("tbody", {}, e.rows.map((r, i) => h("tr", {}, h("td", {}, i + 1), h("td", {}, h("button", { class: "ghost", style: "padding:2px", "aria-label": "Open cut " + (i + 1), onclick: () => open(r) }, thumb(r))),
+        h("td", { style: "overflow-wrap:anywhere" }, r.number || "—", r.filled && r.status === "draft" ? h("div", { class: "dim" }, "filled in " + r.filled + ", check the picture") : null),
+        h("td", { style: "overflow-wrap:anywhere" }, r.description, r.requirement ? h("div", { class: "dim" }, r.requirement) : null, r.treatments ? h("div", { class: "dim" }, kindNames(q.kinds, r.treatments)) : null),
+        h("td", {}, `${r.end - r.start}`, h("div", { class: "dim" }, `${r.start + 1}–${r.end}`)), h("td", { class: "warn" }, r.flags.map(f => h("div", {}, f))),
+        h("td", {}, badge(r.status === "confirmed" ? "approved" : r.status === "draft" ? "awaiting_review" : "", r.status === "confirmed" ? "confirmed" : r.status === "draft" ? "to confirm" : "not a VFX shot"),
+          r.by ? h("div", { class: "dim" }, r.by) : null, h("button", { class: "sm", style: "margin-top:6px", onclick: () => open(r) }, r.status === "draft" ? "Open" : "Change")))))));
+}
+const rateText = r => { const [a, b] = String(r).split("/").map(Number); return b ? (a / b).toFixed(3) : String(a); };
+
+function applyBox(q, e) {
+  const c = e.changes, names = { added: "New", returned: "Back in the edit", removed: "No longer in the edit", moved: "Moved", retimed: "Retimed", redescribed: "New description or treatment" };
+  const rows = Object.entries(names).filter(([k]) => c[k].length);
+  return h("div", { class: "warnbox", style: "color:var(--fg)" }, h("b", {}, q.active || q.shots.length ? "What this edit changes" : "Every row is decided"),
+    rows.map(([k, label]) => h("div", {}, `${label}: ${c[k].join(", ")}`)), h("div", {}, `Unchanged: ${c.unchanged}`),
+    q.shots.length ? h("p", { class: "dim" }, "Only the changed shots reopen. Shots no longer in the edit stay listed and cannot go to final render.") : null,
+    uiButton(q.active ? "Use this edit" : "Create the shots", () => askFor(q.active ? "Use " + e.id + " as the current edit?" : "Create the shots?", "Shots are planned here. No scene is built and nothing is rendered.",
+      [["by", "Your name", nameField()]], q.active ? "Use this edit" : "Create the shots", b => changeSequence(q, "edit_apply", { edit: e.id, changes: c, ...b })), "ok"));
+}
+
+/* One cut at a time: the picture with its burned-in text beside the fields a person fills in or confirms. */
+function rowDialog(q, e, r) {
+  const i = e.rows.findIndex(x => x.id === r.id), rate = String(e.fps).split("/").map(Number), fps = rate[0] / (rate[1] || 1);
+  let frame = middle(r);
+  const video = h("video", { muted: true, playsinline: true, preload: "auto", src: `/sequence-media/${encodeURIComponent(q.id)}/${e.id}?t=${encodeURIComponent(T)}` });
+  const label = h("span", { class: "mono" });
+  const show = n => { frame = Math.max(r.start, Math.min(r.end - 1, n)); video.currentTime = (frame + 0.5) / fps; label.textContent = `frame ${frame - r.start + 1} of ${r.end - r.start} · ${frame + 1} in the edit`; };
+  video.onloadedmetadata = () => show(frame);
+  video.ontimeupdate = () => { if (video.paused) return; const n = Math.floor(video.currentTime * fps + 1e-6); if (n >= r.end) { video.pause(); show(r.end - 1); } else { frame = Math.max(r.start, n); label.textContent = `frame ${frame - r.start + 1} of ${r.end - r.start} · ${frame + 1} in the edit`; } };
+  show(frame);
+  const number = line(r.number, 60, "exactly as burned in"), description = area(r.description, 1000), requirement = area(r.requirement, 2000);
+  const given = h("input", { type: "number", min: 1, step: 1, class: "full", value: r.given || "", placeholder: "leave empty if none was given" });
+  const split = h("input", { type: "checkbox", checked: r.split }), kinds = treatmentField(q.kinds, r.treatments, q.treatments), by = nameField();
+  const names = h("datalist", { id: "sq-numbers" }, [...new Set([...e.list.map(x => x.number), ...q.shots.map(s => s.number)])].map(n => h("option", { value: n })));
+  number.setAttribute("list", "sq-numbers");
+  const fresh = (next, id) => { const row = next.intake && next.intake.rows.find(x => x.id === id); if (row) rowDialog(next, next.intake, row); else $("#modal").hidden = true; };
+  let saving = false;
+  const act = fn => async () => { if (saving) return false; saving = true; try { await fn(); } catch (err) { toast(err.message, true); } finally { saving = false; } return false; };
+  const save = decision => act(async () => {
+    const next = await changeSequence(q, "row_save", { edit: e.id, row: r.id, decision, by: by.get(), number: number.value.trim(), description: description.value, requirement: requirement.value,
+      treatments: kinds.get(), given: given.value === "" ? null : given.value, split: split.checked });
+    const after = next.intake.rows, at = after.findIndex(x => x.id === r.id), todo = decision === "draft" ? null : after.slice(at + 1).concat(after.slice(0, at)).find(x => x.status === "draft");
+    if (todo) rowDialog(next, next.intake, todo); else { const m = $("#modal"); m.hidden = true; m.replaceChildren(); }
+  });
+  modal(`Cut ${i + 1} of ${e.rows.length}`, h("div", {}, video,
+    h("div", { class: "row", style: "margin-top:8px" }, h("button", { onclick: () => { video.pause(); show(frame - 1); }, "aria-label": "Previous frame" }, "◀"),
+      h("button", { onclick: () => { if (!video.paused) return video.pause(); if (frame >= r.end - 1) show(r.start); video.play(); } }, "Play / pause"),
+      h("button", { onclick: () => { video.pause(); show(frame + 1); }, "aria-label": "Next frame" }, "▶"), label, h("span", { class: "grow" }),
+      h("button", { class: "sm", onclick: act(async () => fresh(await changeSequence(q, "cut_split", { edit: e.id, row: r.id, frame }), r.id)) }, "Cut here"),
+      h("button", { class: "sm", disabled: i === e.rows.length - 1, onclick: act(async () => fresh(await changeSequence(q, "cut_join", { edit: e.id, row: r.id }), r.id)) }, "Join with next cut")),
+    r.flags.map(f => h("div", { class: "warnbox" }, f)),
+    h("label", {}, "Shot number"), number, names, h("label", { class: "row", style: "color:var(--fg)" }, split, "This shot is split across several cuts"),
+    h("label", {}, "Description"), description, h("label", {}, "Requirement"), requirement, h("label", {}, "Treatment"), kinds.el,
+    h("label", {}, `Frame count given by the studio (this cut has ${r.end - r.start})`), given, h("label", {}, "Your name"), by.el),
+    [{ label: "Close" }, { label: "Save as draft", fn: save("draft") }, { label: "Not a VFX shot", fn: save("skip") }, { label: "Confirm", cls: "ok", fn: save("confirm") }]);
+}
+
+function shotsCard(q, busy = []) {
+  const change = (action, s, body) => changeSequence(q, action, { uid: s.uid, ...body });
+  const join = () => { const pickShot = h("select", { class: "full" }, ((CUR && CUR.shots) || []).map(s => h("option", { value: s.shot }, s.shot)));
+    askFor("Add an existing shot", "Its frame range comes from the shot's settings and counts as confirmed by you.", [["shot", "Shot", pickShot], ["by", "Your name", nameField()]], "Add shot", b => changeSequence(q, "shot_join", b)); };
+  const frames = s => { const n = h("input", { type: "number", min: 1, step: 1, class: "full", value: s.frames.count });
+    askFor(`Confirm the frame count of ${s.number}`, `Now ${s.frames.count}, ${s.frames.basis}.` + (s.frames.measured && s.frames.given ? ` The edit has ${s.frames.measured}, the studio gave ${s.frames.given}.` : "") + (s.parts.length > 1 ? " The shot is split across cuts, so the plate may be longer." : ""),
+      [["count", "Frames", n], ["by", "Your name", nameField()]], "Confirm frame count", b => change("frames_confirm", s, b)); };
+  const describe = s => askFor("Change " + s.number, "A change reopens this shot for review. Other shots are not affected.", [["description", "Description", area(s.description, 1000)], ["requirement", "Requirement", area(s.requirement, 2000)],
+    ["treatments", "Treatment", treatmentField(q.kinds, s.treatments, q.treatments)], ["by", "Your name", nameField()]], "Save", b => change("shot_edit", s, b));
+  const plate = s => { const clean = h("input", { type: "checkbox" });
+    askFor("Register the plate for " + s.number, "Choose one frame of an image sequence, or a movie. The files stay where they are and are only read.", [["path", "Original plate", pathOf("sq-plate", "D:/plates/SH010/SH010.1001.exr", "plate")],
+      ["clean", "Check the picture first", { el: h("label", { class: "row", style: "color:var(--fg)" }, clean, "This plate has no burned-in text"), get: () => clean.checked }], ["by", "Your name", nameField()]], "Read plate", b => change("plate_add", s, b)); };
+  const link = s => askFor("Link " + s.number + " to a Studio shot", "Use the name of an existing shot, or the name the new shot will get.", [["shot", "Studio shot", line(s.shot || "", 24, "SH010")], ["by", "Your name", nameField()]], "Link", b => change("shot_link", s, b));
+  const reviewed = s => askFor("Changes to " + s.number + " reviewed?", s.pending.map(p => `${p.what} (${p.from})`).join(", ") + ". Confirm only if the shot still fits, or has been revised.", [["by", "Your name", nameField()]], "Mark as reviewed",
+    b => change("shot_reviewed", s, { seen: s.pending.map(p => p.what), ...b }));
+  const takeOut = s => askFor("Take " + s.number + " out of the sequence?", "The Studio shot and its approvals stay. The sequence no longer holds it back from final render.", [["reason", "Reason", line("", 200)], ["by", "Your name", nameField()]], "Take out", b => change("shot_take_out", s, b));
+  const row = (s, i, out) => h("tr", {}, h("td", {}, out ? "—" : i + 1),
+    h("td", { style: "overflow-wrap:anywhere" }, h("b", {}, s.number), h("div", { class: "dim" }, s.exists ? h("a", { href: "#/shot/" + encodeURIComponent(s.shot), style: "color:inherit" }, "open " + s.shot) : s.shot ? s.shot + ", no scene yet" : "not linked")),
+    h("td", { style: "overflow-wrap:anywhere" }, s.description || "—", s.requirement ? h("div", { class: "dim" }, s.requirement) : null, h("div", { class: "dim" }, kindNames(q.kinds, s.treatments === null ? q.treatments : s.treatments))),
+    h("td", {}, s.frames.count, " ", s.frames.confirmed ? badge("approved", "confirmed") : badge("awaiting_review", "not confirmed"), h("div", { class: "dim" }, s.frames.basis)),
+    h("td", { style: "overflow-wrap:anywhere" }, s.plates.length ? plateText(s.plates[s.plates.length - 1], busy.some(t => t.startsWith("Read plate") && t.endsWith(" " + s.number))) : "—"),
+    h("td", { class: "warn" }, out ? h("div", {}, "no longer in the edit") : null, s.pending.map(p => h("div", {}, `${p.what} (${p.from})`)), s.warnings.map(w => h("div", {}, w))),
+    h("td", {}, h("div", { class: "row" }, out ? null : [s.pending.length ? uiButton("Reviewed…", () => reviewed(s), "sm") : null, uiButton(s.frames.confirmed ? "Frames…" : "Confirm frames…", () => frames(s), "sm"), uiButton("Change…", () => describe(s), "sm"),
+      uiButton("Plate…", () => plate(s), "sm"), s.exists ? null : uiButton("Link…", () => link(s), "sm"), !s.exists && s.shot ? uiButton("Create shot…", () => newShotDialog(s.shot), "sm") : null,
+      q.active ? null : [h("button", { class: "sm", disabled: !i, "aria-label": "Move " + s.number + " up", onclick: () => guard(() => change("shot_move", s, { step: -1 })) }, "↑"),
+        h("button", { class: "sm", disabled: i === q.shots.length - 1, "aria-label": "Move " + s.number + " down", onclick: () => guard(() => change("shot_move", s, { step: 1 })) }, "↓")]], uiButton("Take out…", () => takeOut(s), "sm"))));
+  return h("div", { class: "card", style: "overflow:auto" }, h("div", { class: "row sp" }, h("h3", {}, "Shots in order"), uiButton("Add an existing shot", join, "sm")),
+    !q.shots.length && !q.omitted.length ? h("p", { class: "dim" }, "Take in a rough edit, or add shots that already exist.") : h("table", {}, h("thead", {}, h("tr", {}, ["", "Shot", "Description and treatment", "Frames", "Plate", "Check", "Actions"].map(t => h("th", {}, t)))),
+      h("tbody", {}, q.shots.map((s, i) => row(s, i)), q.omitted.map((s, i) => row(s, i, true)))));
+}
+const plateText = (p, busy) => p.status === "reading" ? (busy ? "being read…" : "not read. If its job stopped, register the plate again") : p.status === "failed" ? h("span", { class: "err" }, p.error) :
+  [p.path.split(/[\\/]/).pop(), h("div", { class: "dim" }, `${p.count} frames${p.first === null ? "" : `, ${p.first}–${p.last}`}, ${p.size.join("×")}`)];
+
+/* What the shot page says about the sequence. */
+function sequenceBox(s, state) {
+  if (!s) return null;
+  return h("div", { class: s.holds.length ? "warnbox" : "card", style: "margin-bottom:14px;color:var(--fg)" }, h("a", { href: "#/sequence/" + encodeURIComponent(s.id), style: "color:inherit" }, h("b", {}, "Sequence " + s.id + (s.name ? " · " + s.name : ""))),
+    s.number ? ` · shot ${s.number}` : "", s.frames ? ` · ${s.frames.count} frames` : "", s.description ? h("div", {}, s.description) : null, s.requirement ? h("div", { class: "dim" }, s.requirement) : null,
+    s.holds.length ? h("div", {}, "Held back from final render: " + s.holds.join("; ")) : null,
+    s.frames && s.frames.count !== state.frame_end - state.frame_start + 1 ? h("div", { class: "err" }, `This shot renders ${state.frame_end - state.frame_start + 1} frames, the sequence has ${s.frames.count}.`) : null);
+}
+
 /* ------------------------------------------------------------------ dashboard */
 function existingTool(kind) {
   const name = kind === "python" ? "python.exe" : "ffmpeg.exe";
@@ -248,8 +465,8 @@ VIEWS.dashboard = {
       h("div", { class: "row", style: "margin-top:10px" }, s.released ? badge("approved", "released for final") : null, s.open_notes ? badge("awaiting_review", s.open_notes + " open note(s)") : null, s.looks ? h("span", { class: "dim" }, s.looks + " look variant(s)") : null)))));
   }
 };
-function newShotDialog() {
-  const name = h("input", { type: "text", id: "ns-name", placeholder: "SH010", class: "full" });
+function newShotDialog(preset) {
+  const name = h("input", { type: "text", id: "ns-name", placeholder: "SH010", class: "full", value: typeof preset === "string" ? preset : "" });
   let route = "B";
   const extra = h("div", {});
   const draw = () => {
@@ -317,7 +534,7 @@ VIEWS.shot = {
     if (!prevs.find(p => p.version === SV.prev)) SV.prev = prevs.length ? prevs[prevs.length - 1].version : "";
     const run = (action, extra = {}) => guard(async () => { const r = await api("/api/run", { shot, version: V.version, action, ...extra }); toast("Queued: " + action); return r.job; });
     const active = jobs.filter(j => ["queued", "running"].includes(j.status));
-    const sceneOK = g.scene.state === "approved", relOK = g.released;
+    const sceneOK = g.scene.state === "approved", bothOK = sceneOK && g.look.state === "approved", relOK = g.released, held = bothOK && !relOK;
 
     v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, shot, " ", h("span", { class: "dim" }, SV.ver)), h("p", { class: "sub" }, V.route || "")),
       h("div", { class: "row" }, h("select", { onchange: e => { SV.ver = e.target.value; SIG = ""; render(true); } }, ...vs.map(x => h("option", { value: x.version, selected: x.version === SV.ver }, x.version))),
@@ -326,6 +543,7 @@ VIEWS.shot = {
     const matching = plans.filter(p => p.version === V.version);
     if (matching.length) v.append(planCard(matching, i === vs.length - 1));
     else if (i === vs.length - 1) v.append(h("p", {class:"dim"}, "No plan linked to this revision. ", uiButton("Choose a brief", () => go("#/home"))));
+    if (g.sequence) v.append(sequenceBox(g.sequence, S));
     if (V.warnings && V.warnings.length) v.append(h("div", { class: "warnbox" }, h("b", {}, "Import warnings"), ...V.warnings.map(w => h("div", {}, w))));
     if (active.length) v.append(h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "row" }, h("b", {}, "Running now"), ...active.map(j => h("span", {}, badge(j.status), " ", j.title)), h("a", { href: "#/queue" }, "open queue"))));
 
@@ -341,7 +559,7 @@ VIEWS.shot = {
       step(6, "AI guides", V.has.guides_preview ? "depth, normal, mask, beauty" : "from the EXR", V.has.guides_preview, h("button", { class: "sm", disabled: !sceneOK || !R.preview, onclick: () => run("guides", { kind: "preview" }) }, V.has.guides_preview ? "Re-run" : "Build")),
       step(7, "AI look variants", (g.look.variants || []).length ? (g.look.variants.length + " variant(s)") : "one or many, in parallel", (g.look.variants || []).length > 0, h("button", { class: "sm", disabled: !V.has.guides_preview, onclick: () => go("#/variants/" + shot) }, "Open")),
       step(8, "Gate 2: look approval", g.look.state.replace(/_/g, " "), g.look.state === "approved", badge(g.look.state), true),
-      step(9, "Final 4K", relOK ? "released: both approvals match" : "locked until both gates are approved", false, h("div", { class: "row" }, h("button", { class: "sm", onclick: () => run("final") }, "Plan"), h("button", { class: "sm ok", disabled: !relOK, onclick: () => finalDialog(shot, V) }, "Start…")))));
+      step(9, "Final 4K", relOK ? "released: both approvals match" : held ? "held back by its sequence" : "locked until both gates are approved", false, h("div", { class: "row" }, h("button", { class: "sm", onclick: () => run("final") }, "Plan"), h("button", { class: "sm ok", disabled: !relOK, onclick: () => finalDialog(shot, V) }, "Start…")))));
 
     /* centre: players, frame stepper, note form */
     const A = persistent("vidA", () => h("video", { controls: true, muted: true, playsinline: true, preload: "auto" }));
@@ -371,10 +589,10 @@ VIEWS.shot = {
     const okScene = ["awaiting_review", "reopened"].includes(g.scene.state), okLook = ["awaiting_review", "reopened"].includes(g.look.state);
     const approve = (gate) => { const name = by.value.trim(); if (!name) return toast("enter your name first", true); modal(`Approve the ${gate} gate?`, h("p", {}, `${shot} ${V.version} will be approved by ${name}. The approval is stored against the exact .blend and preview file shown here; if either changes, review reopens.`), [{ label: "Cancel" }, { label: "Approve", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: V.version, gate, by: name }); toast("approved"); SIG = ""; render(true); } }]); };
     const right = h("div", {}, h("div", { class: "card" }, h("h2", {}, "Decision"), h("div", { class: "row" }, badge(g.scene.state, "scene: " + g.scene.state.replace(/_/g, " ")), badge(g.look.state, "look: " + g.look.state.replace(/_/g, " "))),
-      g.scene.detail ? h("p", { class: "dim" }, g.scene.detail) : null, g.open_notes ? h("p", { class: "warnbox" }, g.open_notes + (relOK ? " open note(s) remain. Both gates are already approved." : " open note(s) must be resolved before approval.")) : null,
+      g.scene.detail ? h("p", { class: "dim" }, g.scene.detail) : null, g.open_notes ? h("p", { class: "warnbox" }, g.open_notes + (bothOK ? " open note(s) remain. Both gates are already approved." : " open note(s) must be resolved before approval.")) : null,
       ...["scene", "look"].filter(k => g[k].approval?.ignored_notes).map(k => h("p", { class: "warnbox" }, `The ${k} was approved by ${g[k].approval.by} over open note(s): ${g[k].approval.ignored_notes.join(", ")}`)),
       h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "ok", disabled: !okScene || g.open_notes > 0, onclick: () => approve("scene") }, "Approve scene"), h("button", { class: "ok", disabled: !okLook || g.open_notes > 0, onclick: () => go("#/variants/" + shot) }, "Choose AI look…")),
-      h("div", { class: "cap" }, relOK ? "Released: both approvals match the files on disk." : "Final rendering stays locked until both gates are approved.")),
+      h("div", { class: "cap" }, relOK ? "Released: both approvals match the files on disk." : held ? "Both gates are approved. The sequence still holds this shot back from final render." : "Final rendering stays locked until both gates are approved.")),
       h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "Notes"), notes.length ? notes.map(n => h("div", { class: "note" }, h("div", { class: "row" }, h("b", {}, n.id), badge(n.status === "open" ? "awaiting_review" : "approved", n.status), h("small", { class: "dim" }, `${n.version} f${n.frame_start}–${n.frame_end} · ${n.by}`)),
         h("div", {}, n.text), h("small", { class: "dim" }, n.change.length ? "may change: " + n.change.join(", ") : "nothing else may change"), n.status === "open" ? h("div", {}, h("button", { class: "sm", onclick: () => modal("Mark note addressed", h("p", {}, "Addressed in " + vs[vs.length - 1].version + "?"), [{ label: "Cancel" }, { label: "Yes", cls: "pri", fn: async () => { await api("/api/resolve", { shot, id: n.id, in: vs[vs.length - 1].version }); SIG = ""; render(true); } }]) }, "Mark addressed")) : null)) : h("div", { class: "dim" }, "No notes yet.")),
       i > 0 ? h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "Check preserved elements"), h("p", { class: "dim" }, "Compares " + SV.prev + " with " + SV.ver + " and flags changes no note asked for."), h("button", { onclick: () => run("compare", { old: SV.prev || prevs[prevs.length - 1].version, new: SV.ver }) }, "Compare versions")) : null);

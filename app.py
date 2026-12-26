@@ -79,7 +79,10 @@ class Bridge:
     def pick_file(self, kind):
         import webview
         types = {"blend": ("Blender files (*.blend)",), "scene": ("Scene exports (*.fbx;*.abc;*.usd;*.usda;*.usdc;*.usdz)",),
-                 "image": ("Images (*.png;*.jpg;*.jpeg;*.exr)",), "exe": ("Programs (*.exe)",)}.get(kind, ())
+                 "image": ("Images (*.png;*.jpg;*.jpeg;*.exr)",), "exe": ("Programs (*.exe)",),
+                 "movie": ("Movies (*.mov;*.mp4;*.mxf;*.avi;*.mkv;*.webm;*.m4v)",), "list": ("Shot list (*.csv;*.tsv;*.txt)",),
+                 "edl": ("Edit list (*.edl)",),
+                 "plate": ("Plate frame or movie (*.exr;*.dpx;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.mov;*.mp4;*.mxf;*.avi;*.mkv)",)}.get(kind, ())
         w = webview.active_window() or webview.windows[0]
         r = w.create_file_dialog(webview.OPEN_DIALOG, file_types=types)
         return r[0] if r else None

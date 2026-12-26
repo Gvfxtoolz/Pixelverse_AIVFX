@@ -39,7 +39,7 @@ def _sources(shot, ver, look_id, exr_dir=None):
 
 
 def _manifest(shot, ver, kind, src, out):
-    g = C.gate_status(shot, ver)
+    g = C.gate_status(shot, ver, full=True)
     m = {"shot": shot, "version": ver, "kind": kind, "created": C.now(), "scene_sha256": g["scene_sha256"], "sources": src,
          "scene_gate": g["scene"].get("state"), "look_gate": g["look"].get("state"), "released_for_final": g["released"],
          "note": "paths are referenced, not copied"}

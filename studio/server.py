@@ -24,6 +24,7 @@ from studio import providers as P
 from studio import production
 from studio import records
 from studio import projects
+from studio import sequences as Q
 from studio.library import Library
 from studio import secrets as S
 from studio.jobs import Manager, script_cmd
@@ -297,6 +298,16 @@ def make_handler(app, port):
                                   {"X-Content-Type-Options": "nosniff"})
             if path == "/api/production":
                 return self._send(200, production.board(app.workspace, app.shots()))
+            if path == "/api/sequences":
+                return self._send(200, Q.overview())
+            if path == "/api/sequence":
+                return self._send(200, Q.view(q["id"][0]))
+            m = re.fullmatch(r"/sequence-frame/([^/]+)/(E\d{3,})/(\d{1,7})", path)
+            if m:
+                return self._send(200, Q.frame_image(m.group(1), m.group(2), int(m.group(3))), "image/jpeg")
+            m = re.fullmatch(r"/sequence-media/([^/]+)/(E\d{3,})", path)
+            if m:
+                return self._file(*Q.review_movie(m.group(1), m.group(2)))
             if path == "/api/overview":
                 return self._send(200, {"workspace": app.workspace, "token_ok": True, "shots": app.shots(), "lanes": app.jobs.lanes,
                                         "jobs": {s: sum(1 for j in app.jobs.list() if j["status"] == s) for s in ("queued", "running", "failed")},
@@ -325,7 +336,10 @@ def make_handler(app, port):
             self._send(404, {"error": "not found"})
 
         def _media(self, shot, rel):
-            root = os.path.realpath(C.shot_dir(shot))
+            return self._file(C.shot_dir(shot), rel)
+
+        def _file(self, root, rel):
+            root = os.path.realpath(root)
             p = os.path.realpath(os.path.join(root, rel))
             if not p.startswith(root + os.sep) or not os.path.isfile(p):
                 return self._send(404, {"error": "not found"})
@@ -398,6 +412,9 @@ def make_handler(app, port):
             if path == "/api/production":
                 production.save(app.workspace, d, app.shots())
                 return self._send(200, {"ok": True})
+            if path == "/api/sequences":
+                r = Q.act(d)
+                return self._send(200, {"job": app.jobs.submit_pv(*r["job"])} if r.get("job") else {"ok": True})
             if path == "/api/shot/create":
                 return self._send(200, app.action_shot_create(d))
             if path == "/api/run":

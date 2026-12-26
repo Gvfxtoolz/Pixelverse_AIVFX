@@ -25,6 +25,25 @@
 * **Pixel crop**: on a look variant, *Pixel crop (centre)* makes a side-by-side of the CG and the look at native pixels (shown 2x). It judges detail at the AI preview's own resolution; it does not prove 4K quality, which needs the final render.
 * **Approvals** are stored against the exact `.blend` and the exact preview movie. Edit the scene, or replace the preview, and the gate reopens by itself. **Final 4K** stays locked until both gates are approved.
 
+## Sequences and rough edits
+Optional. Shots that are not in a sequence work as before.
+
+1. Open **Sequences**, add a reel, then a sequence with its treatment.
+2. In the sequence choose **Take in a rough edit** and pick the movie. Studio reads it once, makes a silent review copy in the workspace and suggests cuts. The original is never copied, changed or uploaded.
+3. Optional: add the shot list (a CSV with a heading row and a **Shot** column; Description, Requirement and Frames are used if present) or take the cuts from a CMX 3600 EDL. If the list and the edit have the same number of rows, the drafts are filled in order.
+4. **Start confirming** shows one cut at a time. Read the burned-in text, correct the fields, and confirm, or mark it as not a VFX shot. Use **Cut here** and **Join with next cut** to fix wrong cuts. Studio points out frames where it may have missed a cut. Dissolves are often missed. Shot numbers are kept exactly as typed.
+5. When every row is decided, **Create the shots** plans them. No scene is built.
+
+Frame counts: if the studio gave a count and it matches the cut, it counts as confirmed. Otherwise a person confirms it with **Confirm frames**. Until then the shot can be worked on, but not sent to final render.
+
+A newer edit goes through the same steps. Before you use it, Studio lists what is new, removed, moved, retimed or described differently. Only those shots reopen, and each needs **Reviewed** before final render. Approvals already given to a shot are not removed.
+
+If someone else changes the sequence while you have a dialog open, your save is refused. Copy your text, close the dialog and open it again.
+
+**Plate** registers the original footage without burned-in text. Choose one frame of an image sequence, or a movie. Studio records its size, frame range, missing frames and hash. It does not check the plate again by itself later.
+
+Sequence records are in the workspace's `Sequences` folder. **Production → Reports & backups** covers the database only, so back up this folder with the shots.
+
 ## Maya, Houdini, Unreal → Studio
 Export a single file that contains the geometry, the shot camera and any lights, with animation baked over the shot's frame range:
 * **Maya**: `File > Export All` as FBX (bake animation; Y-up is converted automatically), or Alembic (`AbcExport`, include the camera) or USD (mayaUSD plug-in).

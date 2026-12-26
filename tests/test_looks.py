@@ -172,8 +172,8 @@ class LookTests(unittest.TestCase):
         self.reviewable()
         real = C.gate_status
 
-        def slow_gate(*a):
-            g = real(*a)
+        def slow_gate(*a, **kw):
+            g = real(*a, **kw)
             self.note("arrived late")
             return g
         with mock.patch.object(C, "gate_status", slow_gate), self.assertRaisesRegex(PVError, "1 open note"):

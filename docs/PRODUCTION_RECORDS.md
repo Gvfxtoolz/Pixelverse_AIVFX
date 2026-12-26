@@ -50,3 +50,6 @@ Backups and exports can contain confidential material. They stay on the
 same volume by default. For disaster recovery, keep a separate secured
 backup of the entire workspace and external dependencies. Close Studio
 before taking a manual filesystem copy. Never commit private records to Git.
+
+Reels, sequences, edits and plates are files in the workspace folder
+Sequences. They are not in the database backup or the Excel report.
