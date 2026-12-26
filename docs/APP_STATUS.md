@@ -1,5 +1,37 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## Unreleased • Looks that disappear or stay behind in ComfyUI (2026-12-26)
+
+Not released or built yet.
+
+* A look no longer waits forever. If it was deleted or stopped in ComfyUI, or ComfyUI was
+  restarted, the look fails and says so. If ComfyUI does not answer for a minute, the look
+  fails too. A shorter silence no longer ends a look.
+* If Studio was ended by force, its next start stops the look's work in ComfyUI, but only
+  when the look's own process is gone. A look whose process survived goes on. Its process
+  holds a file lock that Windows releases when the process ends.
+* After such a close, the Queue reads from the attempt record what became of a look or final
+  render: still working, finished, or failed. It used to say "submit it again" in every case.
+* Only the app's own work is touched, as with Cancel.
+
+Developer checks: Studio 100/100 before and after. Unittest discovery 109/109 before and
+119/119 after. Offline view checks passed before and after. The new tests use the mock
+ComfyUI and end real processes, Studio's queue included. With parts of the fix switched
+off, the four tests tried all failed, as they should.
+
+EnT ran ten cases from source in the native window with its own mock ComfyUI. Nothing was
+stopped wrongly and no work was lost. It found two wrong Queue texts and a silent server
+that took two minutes to be noticed. EnT rechecked all three: fixed, and a silent server
+is now noticed after about 71 seconds.
+
+Not run: a real ComfyUI, a forced close during a final render, and an installed or
+portable build.
+
+Known limits: for up to a minute after a look's process ended, the Queue may say that it
+could still be working. After a restart of the whole computer, Studio may start before ComfyUI. It
+then says that ComfyUI did not answer, and tries again at its next start. A look that goes
+on after a forced close cannot be cancelled in Studio.
+
 ## Unreleased • Cancel stops ComfyUI too (2026-12-26)
 
 Not released or built yet.
@@ -25,8 +57,7 @@ and an installed or portable build. The developer mock follows ComfyUI's publish
 
 Known limits: ComfyUI stops at the end of the step it is in. Versions that ignore the
 prompt's number stop whatever runs, so work that starts in the milliseconds between
-looking and stopping could be hit. If Studio itself is ended by force, the look goes on,
-and the next start does not stop it. Cloud services are not told about a cancel and may
+looking and stopping could be hit. Cloud services are not told about a cancel and may
 still finish and charge.
 
 ## Unreleased • Before and after for a whole sequence (2026-12-26)

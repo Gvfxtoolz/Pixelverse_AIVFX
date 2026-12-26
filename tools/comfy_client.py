@@ -7,6 +7,7 @@
   download(entry, dir)    fetch every output file the run produced
   missing_models(graph)   compare graph model names with what the server actually lists
 """
+import http.client
 import json
 import mimetypes
 import ntpath
@@ -23,6 +24,22 @@ from studio import destination
 
 class ComfyError(RuntimeError):
     pass
+
+
+def lock(path):
+    """Take a lock that the system gives back when this process ends, however it ends. None if another process has it."""
+    fd = os.open(path, os.O_CREAT | os.O_RDWR)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except OSError:
+        os.close(fd)
+        return None
 
 
 WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
@@ -47,22 +64,26 @@ def output_name(item):
 
 class Comfy:
     RESEND = 5.0             # seconds before a running prompt is asked to stop again
+    OUTAGE = 60.0            # seconds without an answer before a look is given up
+    ANSWER = 10.0            # seconds to wait for one answer about the progress
+    MISSING = 3              # looks at the queue and the history before a prompt counts as gone
     UNSEEN = 5.0             # seconds to look for a prompt whose sending was cut off
 
     def __init__(self, url="http://127.0.0.1:8188", timeout=60, client_id=None):
         self.url = url.rstrip("/")
         self.timeout = timeout
+        self.held = None
         self.client_id = client_id or str(uuid.uuid4())     # ComfyUI keeps it with every prompt, so our own work can be recognised
 
     # ------------------------------------------------------------------ plumbing
-    def _req(self, path, data=None, headers=None, method=None):
+    def _req(self, path, data=None, headers=None, method=None, timeout=None):
         try:
             destination.origin(self.url)
         except PVError as e:
             raise ComfyError(str(e)) from None
         req = urllib.request.Request(self.url + path, data=data, headers=headers or {}, method=method)
         try:
-            with destination.open_url(req, self.timeout) as r:
+            with destination.open_url(req, timeout or self.timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")
@@ -70,9 +91,9 @@ class Comfy:
         except urllib.error.URLError as e:
             raise ComfyError(f"cannot reach ComfyUI at {self.url} ({e.reason}). Start ComfyUI first.") from None
 
-    def _json(self, path, payload=None):
+    def _json(self, path, payload=None, timeout=None):
         if payload is None:
-            return json.loads(self._req(path))
+            return json.loads(self._req(path, timeout=timeout))
         return json.loads(self._req(path, json.dumps(payload).encode(), {"Content-Type": "application/json"}))
 
     # ------------------------------------------------------------------ info
@@ -133,6 +154,8 @@ class Comfy:
         """Tell Studio's queue which work in ComfyUI is ours, so that it can stop it if this process is ended."""
         path = os.environ.get("PV_COMFY_NOTE")
         if path:
+            if self.held is None:
+                self.held = lock(path + ".lock")            # shows that this process is alive, also after Studio was ended by force
             with open(path + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"url": self.url, "client_id": self.client_id, **more}, f)
             os.replace(path + ".tmp", path)
@@ -141,6 +164,13 @@ class Comfy:
         path = os.environ.get("PV_COMFY_NOTE")
         if path and os.path.exists(path):
             os.remove(path)
+        if self.held is not None:
+            os.close(self.held)
+            self.held = None
+            try:
+                os.remove(path + ".lock")
+            except OSError:
+                pass                                        # Studio is just looking at it, and removes it
 
     def queue(self, graph):
         self._note()                                        # before sending: this process may be ended at any moment
@@ -186,15 +216,32 @@ class Comfy:
             time.sleep(0.5)
 
     def wait(self, prompt_id, poll=2.0, timeout=None, on_tick=None):
-        t0 = time.time()
+        t0, missing, silent = time.time(), 0, None
         while True:
-            hist = self._json(f"/history/{prompt_id}")
-            if prompt_id in hist:
-                entry = hist[prompt_id]
+            entry, asked = None, time.monotonic()
+            try:
+                entry = self._json(f"/history/{prompt_id}", timeout=self.ANSWER).get(prompt_id)
+                if entry is None:                           # then it must be waiting or running; it may move between the two questions
+                    q = self._json("/queue", timeout=self.ANSWER)
+                    there = any(i[1] == prompt_id for k in ("queue_running", "queue_pending") for i in q.get(k) or [])
+                    missing = 0 if there else missing + 1
+                silent = None
+            except (ComfyError, OSError, http.client.HTTPException) as e:
+                if str(e).startswith("HTTP "):
+                    raise
+                silent = silent or asked         # it may only be busy, or restarting
+                if time.monotonic() - silent > self.OUTAGE:
+                    raise PVError("ComfyUI stopped answering while it was making this; it was closed or cannot be reached") from None
+            if missing >= self.MISSING:
+                self._over()
+                raise PVError("ComfyUI no longer has this work: it was deleted there, or ComfyUI was restarted. Ask for it again")
+            if entry:
                 st = entry.get("status", {})
                 if st.get("status_str") == "error" or st.get("completed") or entry.get("outputs"):
                     self._over()
                 if st.get("status_str") == "error":
+                    if any(m[0] == "execution_interrupted" for m in st.get("messages", [])):
+                        raise PVError("this was stopped in ComfyUI before it was finished")
                     msgs = [m for m in st.get("messages", []) if m[0] == "execution_error"]
                     raise ComfyError("execution failed: " + (json.dumps(msgs[-1][1])[:3000] if msgs else "unknown"))
                 if st.get("completed") or entry.get("outputs"):

@@ -156,6 +156,31 @@ class AttemptTests(unittest.TestCase):
         self.until(lambda: all(r["status"] == "failed" for r in A.of_shot("T1")))
         self.assertEqual([r["minutes"] for r in A.of_shot("T1")], [None, None])
 
+    def test_queue_text_after_the_app_was_closed(self):
+        """Work can go on without the app, so the text follows the record at every look, whatever was said before."""
+        rec, dead = self.plan(), self.plan()
+        now, base = time.time(), A.CLOSED + "; submit it again"
+        jobs = [{"id": str(i), "status": "interrupted", "note": base, "argv": ["look", "T1", "--attempt", r["id"]]} for i, r in enumerate((rec, dead))]
+        jobs += [{"id": "2", "status": "interrupted", "note": base, "argv": ["blockout", "T1"]}, {"id": "3", "status": "failed", "note": "x", "argv": jobs[0]["argv"]}]
+        A._write(dict(dead, status="lost"))
+
+        def said(**k):
+            A._write(dict(rec, started=C.now(), t0=now, **k))
+            got = [j["note"] for j in A.after_closing(jobs)]
+            self.assertEqual(got[1:], [base, base, "x"])
+            return got[0]
+        alive = Path(A._file("T1", rec["id"], ".alive"))
+        alive.touch()
+        self.assertIn("may still be working by itself", said(status="running"))
+        jobs[0]["note"] = base + "; none of its work is left in ComfyUI"        # its process is known to be gone
+        self.assertEqual(said(status="running"), jobs[0]["note"])
+        jobs[0]["note"] = base
+        os.utime(alive, (now - 300, now - 300))
+        self.assertEqual(said(status="running"), base)
+        self.assertIn("it finished by itself; result: v001-look007", said(status="done", result="v001-look007"))
+        self.assertIn("failed by itself: no memory", said(status="failed", error="no memory"))
+        self.assertEqual(jobs[0]["note"], base)                                  # nothing is stored
+
     def test_closed_while_waiting(self):
         waiting, alive = self.plan(), self.plan()
         now = time.time()

@@ -24,9 +24,16 @@ from studio import jobs as J  # noqa: E402
 LOOK = "import sys; sys.path.insert(0,sys.argv.pop(1)); import pv, pvcore as C\n" \
        "C.require_scene_approved=lambda *a,**k:None; pv.pick=lambda a:'v001'; sys.argv[0]='pv.py'; pv.main()"
 # Only the client: send a prompt and wait for it.
-SEND = "import sys; r=sys.argv[1]; sys.path[:0]=[r,r+'/tools']; from comfy_client import Comfy\n" \
-       "c=Comfy(sys.argv[2]); p=c.queue({}); print('sent',flush=True); c.wait(p,poll=0.1); print('finished')"
+SEND = "import sys,os; r=sys.argv[1]; sys.path[:0]=[r,r+'/tools']; from comfy_client import Comfy\n" \
+       "c=Comfy(sys.argv[2]); p=c.queue({}); print(f'pid={os.getpid()}'); print('sent',flush=True); c.wait(p,poll=0.1); print('finished')"
 CLASSES = re.findall(r'"([A-Z]\w+)"', (ROOT / "comfy" / "build_workflow.py").read_text(encoding="utf-8"))
+
+
+class Quiet(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass                                # processes are ended on purpose, so connections break
 
 
 class MockComfy:
@@ -36,6 +43,7 @@ class MockComfy:
         self.running, self.pending, self.history, self.calls = None, [], {}, []
         self.interrupt = self.closed = False
         self.lose = 0                       # interrupts that arrive just before a prompt starts and are forgotten
+        self.hush = False                   # takes connections and never answers
         self.hold = 0                       # seconds between receiving a prompt and queueing it
         self.got = threading.Event()
         me = self
@@ -55,6 +63,8 @@ class MockComfy:
                     pass                    # the client was ended
 
             def do_GET(self):
+                while me.hush and not me.closed:
+                    time.sleep(0.05)
                 with me.lock:
                     if self.path == "/queue":
                         return self.answer({"queue_running": [me.running] if me.running else [], "queue_pending": list(me.pending)})
@@ -82,8 +92,7 @@ class MockComfy:
                         else:
                             me.interrupt = True
                 self.answer()
-        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
-        self.srv.daemon_threads = True
+        self.srv = Quiet(("127.0.0.1", port), Handler)
         self.port = self.srv.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}"
         for f in (self.srv.serve_forever, self.work):
@@ -106,7 +115,7 @@ class MockComfy:
                     time.sleep(self.step)
                 with self.lock:
                     ok = not self.interrupt
-                    self.history[self.running[1]] = {"status": {"status_str": "success" if ok else "error", "completed": ok, "messages": []}, "outputs": {}}
+                    self.history[self.running[1]] = {"status": {"status_str": "success" if ok else "error", "completed": ok, "messages": [] if ok else [["execution_interrupted", {}]]}, "outputs": {}}
                     self.running = None
             time.sleep(0.02)
 
@@ -121,7 +130,7 @@ class MockComfy:
             self.srv.server_close()
 
 
-class ReleaseTests(unittest.TestCase):
+class Case(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
@@ -159,6 +168,8 @@ class ReleaseTests(unittest.TestCase):
     def left(self):
         return [p.name for p in (self.ws / ".pv").glob("*.comfy.json*")]
 
+
+class ReleaseTests(Case):
     def test_a_running_look_is_stopped(self):
         """The real command, from the button to the graphics card."""
         s, m = self.comfy(), self.manager()
@@ -273,11 +284,11 @@ class ReleaseTests(unittest.TestCase):
         s, m = self.comfy(), self.manager()
         jid = m.submit("x", [s.url], "gpu")
         self.until(lambda: "sent" in m.tail(jid).splitlines())
-        client = json.loads((self.ws / ".pv" / self.left()[0]).read_text())["client_id"]
+        client = json.loads((self.ws / ".pv" / (jid + ".comfy.json")).read_text())["client_id"]
         s.close()
         m.cancel(jid)
         j = self.ended(m, jid)
-        self.assertEqual((j["status"], j["note"][:23], len(self.left())), ("cancelled", "ComfyUI did not answer;", 1))
+        self.assertEqual((j["status"], j["note"][:23], len(self.left())), ("cancelled", "ComfyUI did not answer;", 2))
         m.stop()
         s2 = self.comfy(port=s.port)
         s2.add(client)
@@ -302,7 +313,7 @@ class ReleaseTests(unittest.TestCase):
         t0 = time.time()
         m.stop()
         self.assertLess(time.time() - t0, 9)
-        self.assertEqual((s.interrupt, len(self.left())), (True, 1))    # told to stop, and looked at again at the next start
+        self.assertEqual((s.interrupt, len(self.left())), (True, 2))    # told to stop, and looked at again at the next start
         self.ended(m, jid)
 
 

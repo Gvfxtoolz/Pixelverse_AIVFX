@@ -345,7 +345,7 @@ def make_handler(app, port):
             if m:
                 return self._send(200, R.status_json(app.shot(m.group(1))))
             if path == "/api/jobs":
-                return self._send(200, [{k: v for k, v in j.items() if k not in ("env", "cmd")} for j in app.jobs.list()[:200]])
+                return self._send(200, [{k: v for k, v in j.items() if k not in ("env", "cmd")} for j in A.after_closing(app.jobs.list()[:200])])
             m = re.fullmatch(r"/api/jobs/([0-9a-f]{8})/log", path)
             if m:
                 return self._send(200, {"log": app.jobs.tail(m.group(1))})

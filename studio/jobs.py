@@ -12,6 +12,7 @@ import time
 import uuid
 
 import pvcore as C
+from studio.attempts import CLOSED
 
 DEFAULT_LANES = {"blender": 1, "gpu": 1, "cloud": 3, "cpu": 2, "setup": 1, "service": 2}
 LANE_OF = {"inspect": "cpu", "blockout": "blender", "exr": "blender", "verify": "cpu", "guides": "cpu", "final": "blender", "compare": "cpu"}
@@ -48,15 +49,18 @@ class Manager:
         try:
             for j in json.load(open(self.path, encoding="utf-8")):
                 if j["status"] in ("running", "queued"):
-                    j["status"], j["note"] = "interrupted", "the app was closed while this job was active; submit it again"
+                    j["status"], j["note"] = "interrupted", CLOSED + "; submit it again"
                 self.jobs[j["id"]] = j
         except (OSError, ValueError):
             pass
         self._stop = False
-        for jid, j in self.jobs.items():                 # cancelled, but the app closed before ComfyUI had stopped
-            if j["status"] in ("cancelled", "failed") and os.path.exists(self._note(jid)):
-                self.active.add(jid)
-                threading.Thread(target=self._finish, args=(j,), daemon=True).start()
+        for jid, j in self.jobs.items():                 # work that may still be in ComfyUI from the last time
+            if os.path.exists(self._note(jid)):
+                if j["status"] in ("cancelled", "failed"):
+                    self.active.add(jid)
+                    threading.Thread(target=self._finish, args=(j,), daemon=True).start()
+                elif j["status"] == "interrupted":
+                    threading.Thread(target=self._orphan, args=(j,), daemon=True).start()
         threading.Thread(target=self._loop, daemon=True).start()
 
     # -------------------------------------------------------- persistence
@@ -116,6 +120,39 @@ class Manager:
         """Written by tools/comfy_client.py while a job has work in ComfyUI, and removed when that work is over."""
         return os.path.join(self.dir, jid + ".comfy.json")
 
+    @staticmethod
+    def _client():
+        tools = os.path.join(C.ROOT, "tools")
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import comfy_client
+        return comfy_client
+
+    def _say(self, j, text):
+        with self.lock:
+            j["note"] = text
+            self._save()
+
+    def _orphan(self, j):
+        """The app was ended by force. The job's own process may have survived and still finish, so its work in ComfyUI is
+        stopped only once that process is certainly gone."""
+        path = self._note(j["id"]) + ".lock"
+        while not self._stop:
+            if not os.path.exists(path):
+                if os.path.exists(self._note(j["id"])):
+                    return                               # nothing shows whether the process lives, so leave it alone
+                break
+            fd = self._client().lock(path)
+            if fd is not None:
+                os.close(fd)
+                break
+            time.sleep(1)
+        with self.lock:
+            if self._stop:
+                return
+            self.active.add(j["id"])
+        self._finish(j)
+
     def _finish(self, j):
         try:
             self._release(j)
@@ -127,21 +164,18 @@ class Manager:
         """The job's process is gone, but ComfyUI works on by itself. Stop what this job sent there, and only that."""
         path = self._note(j["id"])
         if not os.path.exists(path):
+            self._drop(path + ".lock")
             return
+        before = CLOSED + "; submit it again; " if j["status"] == "interrupted" else ""
 
         def say(text):
-            with self.lock:
-                j["note"] = text
-                self._save()
+            self._say(j, before + text)
         say("stopping its work in ComfyUI ...")
         gone = None
         try:
             with open(path, encoding="utf-8") as f:
                 n = json.load(f)
-            tools = os.path.join(C.ROOT, "tools")
-            if tools not in sys.path:
-                sys.path.insert(0, tools)
-            from comfy_client import Comfy
+            Comfy = self._client().Comfy
             for k in range(3):                           # a short network problem must not leave the graphics card busy
                 try:
                     gone = Comfy(n["url"], timeout=5, client_id=n["client_id"]).stop(n.get("prompt_id"))
@@ -153,10 +187,18 @@ class Manager:
         except Exception as e:
             print("could not stop the work in ComfyUI:", e, file=sys.stderr)
         if gone:
-            os.remove(path)                              # otherwise it stays, and the next start of the app tries again
+            self._drop(path)                             # otherwise it stays, and the next start of the app tries again
+            self._drop(path + ".lock")
         say({True: "none of its work is left in ComfyUI",
              False: "ComfyUI was asked to stop this work but is still busy with it; check ComfyUI",
              None: "ComfyUI did not answer; if it is still running, stop this work there"}[gone])
+
+    @staticmethod
+    def _drop(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
     def _over(self, j):
         try:

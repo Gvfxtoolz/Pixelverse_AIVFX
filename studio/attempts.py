@@ -20,6 +20,7 @@ REASONS = {"first": "First round", "note": "Review note", "description": "Change
            "fault": "Technical fault", "other": "Other", "none": "Not given"}
 ID = re.compile(r"\d{8}T\d{12}-[0-9a-f]{8}")
 BEAT, LOST = 10, 60
+CLOSED = "the app was closed while this job was active"
 OPEN = ("queued", "running")
 _current = None
 _cache = {}
@@ -162,6 +163,26 @@ def job_ended(job):
 
 
 # ------------------------------------------------------------------ reading
+def after_closing(jobs):
+    """Jobs for the Queue. One that was active when the app was closed may have gone on by itself, so what became of it is
+    read from its attempt each time and never stored."""
+    out, seen = [], {}
+    for j in jobs:
+        argv = j.get("argv") or []
+        if j["status"] == "interrupted" and "--attempt" in argv:
+            shot, aid = argv[1], argv[argv.index("--attempt") + 1]
+            if shot not in seen:
+                seen[shot] = {r["id"]: r for r in of_shot(shot)}
+            r = seen[shot].get(aid, {})
+            said = {"done": f"but it finished by itself; result: {r.get('result')}",
+                    "failed": f"and then failed by itself: {r.get('error')}",
+                    "running": "but it may still be working by itself; its result appears when it is done"}.get(r.get("status"))
+            if said and (r["status"] != "running" or j.get("note") == CLOSED + "; submit it again"):      # otherwise it is known to be gone
+                j = {**j, "note": f"{CLOSED}, {said}"}
+        out.append(j)
+    return out
+
+
 def of_shot(shot):
     """Oldest first. A running attempt without a recent sign of life is shown as lost."""
     root, out = _dir(shot), []
