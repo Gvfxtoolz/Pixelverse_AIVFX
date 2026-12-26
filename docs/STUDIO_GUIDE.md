@@ -65,7 +65,9 @@ Every AI look and final render is recorded before it starts, whether it finishes
 * Choose a **Reason** when you ask for looks or a final render. It may stay *Not given*, and is then counted as such.
 * *After the first round* counts what was started after the first request that gave a look.
 * *Without a result* is time spent on attempts that failed, were cancelled or were lost.
-* Time runs from the start of the job to its end. **Cancelling a look in Studio does not stop ComfyUI**, which may keep using the GPU. That extra time is not counted. Interrupt it in ComfyUI if needed.
+* Time runs from the start of the job to its end. ComfyUI may need a little longer to stop after a cancel; that is not counted.
+* **Cancel** in the Queue also stops the look's work in ComfyUI, or removes it if it was still waiting there. Other work in that ComfyUI goes on. The Queue says when nothing is left, or that ComfyUI did not answer. Closing Studio does the same. ComfyUI finishes the step it is in, so this can take a moment.
+* Cancelling a look on a cloud service only stops Studio from waiting. The service may still finish it and charge for it.
 * Cloud services and other computers are listed separately, as waiting time, with their own part without a result. Costs they charge are not recorded.
 * A sequence counts attempts made while the shot was in it. Older looks show as not recorded.
 

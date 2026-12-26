@@ -1,5 +1,34 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## Unreleased • Cancel stops ComfyUI too (2026-12-26)
+
+Not released or built yet.
+
+* Cancelling a look now also stops its work in ComfyUI, or removes it if it was still
+  waiting there. The same happens when the job fails or Studio is closed.
+* Only this job's own work is touched. It is recognised by the client number that ComfyUI
+  keeps with every prompt, and the queue is read before anything is stopped.
+* The Queue says when nothing is left, or that ComfyUI did not answer. In that case, Studio
+  tries again at its next start.
+
+Developer checks: Studio 100/100 before and after. Unittest discovery 98/98 before and
+109/109 after. Offline view checks passed before and after. The 11 new tests use a mock
+ComfyUI and end real processes; one runs the real `look` command. With the fix switched
+off, the four tests tried all failed, as they should.
+
+EnT ran ten cases from source in the native window with its own mock ComfyUI. All passed,
+and no other client's prompt was removed or interrupted. Closing Studio during a look took
+about 2 seconds longer, or about 6 when the mock ignored the stop.
+
+Not run: a real ComfyUI, ComfyUI on another computer, Studio ended by force during a look,
+and an installed or portable build. The developer mock follows ComfyUI's published code.
+
+Known limits: ComfyUI stops at the end of the step it is in. Versions that ignore the
+prompt's number stop whatever runs, so work that starts in the milliseconds between
+looking and stopping could be hit. If Studio itself is ended by force, the look goes on,
+and the next start does not stop it. Cloud services are not told about a cancel and may
+still finish and charge.
+
 ## Unreleased • Before and after for a whole sequence (2026-12-26)
 
 Not released or built yet. Phase 4 of SEQUENCE_DESIGN.md, viewing only: no notes and
@@ -51,8 +80,8 @@ shortened, and the final dialog stays open if the name is missing. EnT has not s
 Not run: a real look or final render, a real ComfyUI, a computer switched off during
 a job, the native window and an installed or portable build.
 
-Known limit: cancelling a look does not stop ComfyUI itself. The GPU may stay busy
-after Studio says cancelled, and that time is not in the record.
+Cancelling a look did not stop ComfyUI itself in this version of the work. That is fixed; see
+"Cancel stops ComfyUI too".
 
 ## Unreleased • Reels, sequences and rough edit intake (2026-12-26)
 

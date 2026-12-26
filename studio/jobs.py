@@ -41,6 +41,7 @@ class Manager:
         self.lanes = dict(DEFAULT_LANES, **(lanes or {}))
         self.lock = threading.RLock()
         self.procs = {}
+        self.active = set()      # jobs whose thread has not finished, cleaning up included
         self.ended = None        # called with every job that is over, however it ended
         self.hooks = {}          # name -> callable, run when a job with that "on_done" finishes OK
         self.jobs = {}
@@ -52,6 +53,10 @@ class Manager:
         except (OSError, ValueError):
             pass
         self._stop = False
+        for jid, j in self.jobs.items():                 # cancelled, but the app closed before ComfyUI had stopped
+            if j["status"] in ("cancelled", "failed") and os.path.exists(self._note(jid)):
+                self.active.add(jid)
+                threading.Thread(target=self._finish, args=(j,), daemon=True).start()
         threading.Thread(target=self._loop, daemon=True).start()
 
     # -------------------------------------------------------- persistence
@@ -89,18 +94,69 @@ class Manager:
             if j["status"] == "queued":
                 j["status"], j["ended"] = "cancelled", C.now()
                 self._over(j)
-            elif j["status"] == "running" and jid in self.procs:
-                p = self.procs[jid]
+            elif j["status"] == "running":
                 j["status"] = "cancelled"
-                try:
-                    if sys.platform == "win32":
-                        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
-                    else:
-                        os.killpg(os.getpgid(p.pid), signal.SIGTERM)
-                except Exception:
-                    p.terminate()
+                if jid in self.procs:                    # otherwise its process is just being started, and _run ends it
+                    self._kill(self.procs[jid])
             self._save()
             return True
+
+    @staticmethod
+    def _kill(p):
+        try:
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+            else:
+                os.killpg(os.getpgid(p.pid), signal.SIGTERM)
+        except Exception:
+            p.terminate()
+
+    # -------------------------------------------------------- ComfyUI
+    def _note(self, jid):
+        """Written by tools/comfy_client.py while a job has work in ComfyUI, and removed when that work is over."""
+        return os.path.join(self.dir, jid + ".comfy.json")
+
+    def _finish(self, j):
+        try:
+            self._release(j)
+        finally:
+            with self.lock:
+                self.active.discard(j["id"])
+
+    def _release(self, j):
+        """The job's process is gone, but ComfyUI works on by itself. Stop what this job sent there, and only that."""
+        path = self._note(j["id"])
+        if not os.path.exists(path):
+            return
+
+        def say(text):
+            with self.lock:
+                j["note"] = text
+                self._save()
+        say("stopping its work in ComfyUI ...")
+        gone = None
+        try:
+            with open(path, encoding="utf-8") as f:
+                n = json.load(f)
+            tools = os.path.join(C.ROOT, "tools")
+            if tools not in sys.path:
+                sys.path.insert(0, tools)
+            from comfy_client import Comfy
+            for k in range(3):                           # a short network problem must not leave the graphics card busy
+                try:
+                    gone = Comfy(n["url"], timeout=5, client_id=n["client_id"]).stop(n.get("prompt_id"))
+                    break
+                except Exception:
+                    if k == 2:
+                        raise
+                    time.sleep(1)
+        except Exception as e:
+            print("could not stop the work in ComfyUI:", e, file=sys.stderr)
+        if gone:
+            os.remove(path)                              # otherwise it stays, and the next start of the app tries again
+        say({True: "none of its work is left in ComfyUI",
+             False: "ComfyUI was asked to stop this work but is still busy with it; check ComfyUI",
+             None: "ComfyUI did not answer; if it is still running, stop this work there"}[gone])
 
     def _over(self, j):
         try:
@@ -124,8 +180,13 @@ class Manager:
 
     def stop(self):
         self._stop = True
-        for jid in list(self.procs):
-            self.cancel(jid)
+        with self.lock:
+            for j in list(self.jobs.values()):
+                if j["status"] == "running":
+                    self.cancel(j["id"])
+        end = time.monotonic() + 6                       # long enough to tell ComfyUI, short enough to close the app
+        while self.active and time.monotonic() < end:
+            time.sleep(0.05)
 
     # -------------------------------------------------------- scheduler
     def _running(self, lane):
@@ -135,6 +196,8 @@ class Manager:
         while not self._stop:
             try:
                 with self.lock:
+                    if self._stop:
+                        return
                     for j in sorted(self.jobs.values(), key=lambda x: x["created"]):
                         if j["status"] != "queued":
                             continue
@@ -148,6 +211,7 @@ class Manager:
                         if self._running(j["lane"]) >= self.lanes.get(j["lane"], 1):
                             continue
                         j["status"], j["started"] = "running", C.now()
+                        self.active.add(j["id"])
                         threading.Thread(target=self._run, args=(j["id"],), daemon=True).start()
                     self._save()
             except Exception as e:                       # the scheduler must not die
@@ -155,16 +219,28 @@ class Manager:
             time.sleep(0.4)
 
     def _run(self, jid):
+        try:
+            self._work(jid)
+        finally:
+            self._finish(self.jobs[jid])
+
+    def _work(self, jid):
         j = self.jobs[jid]
         cmd = j["cmd"] or cli_cmd(j["argv"])
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", PV_CONFIG=C.cfg()["_file"], **j["env"])
+        env.pop("PV_COMFY_NOTE", None)
+        if not j["cmd"]:
+            env["PV_COMFY_NOTE"] = self._note(jid)
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {"start_new_session": True}   # no console window
         try:
             with open(j["log"], "wb") as log:
                 log.write((" ".join(map(str, cmd)) + "\n\n").encode())
                 log.flush()
                 p = subprocess.Popen([str(c) for c in cmd], stdout=log, stderr=subprocess.STDOUT, env=env, cwd=C.ROOT, **kw)
-                self.procs[jid] = p
+                with self.lock:
+                    self.procs[jid] = p
+                    if j["status"] == "cancelled":       # cancelled while it was being started
+                        self._kill(p)
                 rc = p.wait()
         except Exception as e:
             rc = -1

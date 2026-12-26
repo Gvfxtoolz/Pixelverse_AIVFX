@@ -796,8 +796,8 @@ Each phase needs approval before coding and must keep the existing suite green.
   cost nothing and do not count.
 - For the owner, with decision 1: this version counts a first final render as
   "after the first round", as 4.4 is written. It may deserve its own rule.
-- Cancelling a look stops Studio's job, not the work inside ComfyUI. The cap needs
-  this solved first, or cancelled looks will use GPU time that nobody sees.
+- Cancelling a look now also stops its work inside ComfyUI, as the cap needs. Cloud
+  services are not told: a cancelled cloud look may still be finished and charged.
 - Not recorded: cloud charges. No configured service reports them.
 
 **Phase 1 is coded and passed EnT's checks from source, not released.** It follows 4.1, with these limits and choices:

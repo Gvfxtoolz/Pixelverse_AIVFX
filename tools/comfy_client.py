@@ -3,6 +3,7 @@
   upload(path)            copy a file into ComfyUI's input folder through the server
   queue(graph)            POST /prompt (server validates the graph first)
   wait(prompt_id)         poll /history until finished, return the history entry
+  stop(prompt_id)         remove or interrupt this client's own work, and nothing else
   download(entry, dir)    fetch every output file the run produced
   missing_models(graph)   compare graph model names with what the server actually lists
 """
@@ -45,10 +46,13 @@ def output_name(item):
 
 
 class Comfy:
-    def __init__(self, url="http://127.0.0.1:8188", timeout=60):
+    RESEND = 5.0             # seconds before a running prompt is asked to stop again
+    UNSEEN = 5.0             # seconds to look for a prompt whose sending was cut off
+
+    def __init__(self, url="http://127.0.0.1:8188", timeout=60, client_id=None):
         self.url = url.rstrip("/")
         self.timeout = timeout
-        self.client_id = str(uuid.uuid4())
+        self.client_id = client_id or str(uuid.uuid4())     # ComfyUI keeps it with every prompt, so our own work can be recognised
 
     # ------------------------------------------------------------------ plumbing
     def _req(self, path, data=None, headers=None, method=None):
@@ -125,11 +129,61 @@ class Comfy:
         return (res.get("subfolder", "") + "/" if res.get("subfolder") else "") + res["name"]
 
     # ------------------------------------------------------------------ run
+    def _note(self, **more):
+        """Tell Studio's queue which work in ComfyUI is ours, so that it can stop it if this process is ended."""
+        path = os.environ.get("PV_COMFY_NOTE")
+        if path:
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"url": self.url, "client_id": self.client_id, **more}, f)
+            os.replace(path + ".tmp", path)
+
+    def _over(self):
+        path = os.environ.get("PV_COMFY_NOTE")
+        if path and os.path.exists(path):
+            os.remove(path)
+
     def queue(self, graph):
-        res = self._json("/prompt", {"prompt": graph, "client_id": self.client_id})
+        self._note()                                        # before sending: this process may be ended at any moment
+        try:
+            res = self._json("/prompt", {"prompt": graph, "client_id": self.client_id})
+        except ComfyError as e:
+            if str(e).startswith("HTTP 4"):                 # refused, so nothing was queued
+                self._over()
+            raise
+        if res.get("prompt_id"):
+            self._note(prompt_id=res["prompt_id"])
         if res.get("node_errors"):
             raise ComfyError("graph rejected: " + json.dumps(res["node_errors"])[:3000])
         return res["prompt_id"]
+
+    def stop(self, prompt_id=None, patience=60.0):
+        """Remove this client's waiting prompts and interrupt its running one. True when none is left.
+
+        The queue is read first, because older ComfyUI versions ignore the prompt_id and interrupt whatever runs."""
+        def mine(items):
+            return [i[1] for i in items or [] if isinstance(i, list) and len(i) > 1 and (
+                i[1] == prompt_id or len(i) > 3 and isinstance(i[3], dict) and i[3].get("client_id") == self.client_id)]
+
+        def post(path, body):
+            self._req(path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        t0, seen, asked = time.monotonic(), bool(prompt_id), {}
+        while True:
+            q = self._json("/queue")
+            running, waiting = mine(q.get("queue_running")), mine(q.get("queue_pending"))
+            now = time.monotonic()
+            for pid in running:
+                if now - asked.get(pid, -1e9) >= self.RESEND:       # one sent just before a prompt starts is lost
+                    post("/interrupt", {"prompt_id": pid})
+                    asked[pid] = now
+            if waiting:
+                post("/queue", {"delete": waiting})
+            if running or waiting:
+                seen = True
+            elif seen or now - t0 >= self.UNSEEN:
+                return True
+            if now - t0 >= patience:
+                return False
+            time.sleep(0.5)
 
     def wait(self, prompt_id, poll=2.0, timeout=None, on_tick=None):
         t0 = time.time()
@@ -138,6 +192,8 @@ class Comfy:
             if prompt_id in hist:
                 entry = hist[prompt_id]
                 st = entry.get("status", {})
+                if st.get("status_str") == "error" or st.get("completed") or entry.get("outputs"):
+                    self._over()
                 if st.get("status_str") == "error":
                     msgs = [m for m in st.get("messages", []) if m[0] == "execution_error"]
                     raise ComfyError("execution failed: " + (json.dumps(msgs[-1][1])[:3000] if msgs else "unknown"))
