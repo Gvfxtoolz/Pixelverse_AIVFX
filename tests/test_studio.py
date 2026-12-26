@@ -180,7 +180,10 @@ class Mock(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/v1/jobs/"):
             age = time.time() - seen["t0"].get(self.path.rsplit("/", 1)[-1], 0)
             self._j({"status": "running"} if age < 5 else {"status": "succeeded", "output": {"url": "/files/out.mp4"}})
+        elif self.server is ms:          # the result lives on another server, as with a file host
+            self.send_response(302); self.send_header("Location", files_url + self.path); self.send_header("Content-Length", "0"); self.end_headers()
         else:
+            seen.setdefault("file_host_auth", []).append(self.headers.get("Authorization"))
             b = open(os.path.join(vdir, "out.mp4"), "rb").read()
             self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def _j(self, o):
@@ -188,7 +191,10 @@ class Mock(http.server.BaseHTTPRequestHandler):
 
 
 ms = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mock)
-threading.Thread(target=ms.serve_forever, daemon=True).start()
+fs = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mock)
+for s_ in (ms, fs):
+    threading.Thread(target=s_.serve_forever, daemon=True).start()
+files_url = f"http://127.0.0.1:{fs.server_address[1]}"
 mock = f"http://127.0.0.1:{ms.server_address[1]}"
 prov = {"type": "cloud_http", "name": "Mock cloud", "base_url": mock, "auth": {"header": "Authorization", "scheme": "Bearer"},
         "submit": {"method": "POST", "path": "/v1/jobs", "body": "multipart", "files": {"video": "guide_depth.mp4", "mask": "guide_mask.mp4"}, "fields": {"prompt": "{prompt}", "seed": "{seed}"}},
@@ -207,11 +213,28 @@ man = call("/api/cloud-manifest/T1/v001/mockcloud")[1]
 check("upload manifest lists the files that would leave the machine", set(man) == {"video", "mask"}, man)
 refused = wait_jobs([call("/api/run", {"shot": "T1", "action": "look", "provider": "mockcloud"})[1]["job"]])[0]
 check("cloud look refused without consent", refused["status"] == "failed" and "leave this computer" in app.jobs.tail(refused["id"]))
+print("-- ComfyUI on another computer (reserved address; refused before any connection)")
+still = os.path.join(ws, "hero.png")
+open(still, "wb").write(b"still")
+far = "http://192.0.2.10:8188"
+check("ComfyUI address saved", call("/api/settings", {"section": "comfy", "key": "url", "value": far})[0] == 200)
+wan = [p for p in call("/api/providers")[1] if p["id"] == "comfy_wan_vace"][0]
+check("remote ComfyUI is listed as leaving this computer", wan["uploads_leave_machine"] and wan.get("destination") == far, wan)
+man = call("/api/cloud-manifest/T1/v001/comfy_wan_vace?ref=" + urllib.request.quote(still))[1]
+check("its file list includes the reference still", [f["file"] for f in man.values()] == ["guide_depth.mp4", "guide_mask.mp4", "hero.png"], man)
+refused = wait_jobs([call("/api/run", {"shot": "T1", "action": "look"})[1]["job"]])[0]
+log = app.jobs.tail(refused["id"])
+check("remote ComfyUI look refused without consent", refused["status"] == "failed" and "leave this computer" in log and far in log, log[-300:])
+c, r = call("/api/variants", {"shot": "T1", "variants": [{"seed": 1}], "accept_cloud_upload": True, "by": "Dir", "destination": "http://127.0.0.1:8188"})
+check("consent for another address queues nothing", c == 400 and "confirm again" in r.get("error", ""), r)
+check("ComfyUI address restored", call("/api/settings", {"section": "comfy", "key": "url", "value": "http://127.0.0.1:8188"})[0] == 200)
+check("local ComfyUI stays local", [p for p in call("/api/providers")[1] if p["id"] == "comfy_wan_vace"][0]["local"])
 v = call("/api/variants", {"shot": "T1", "variants": [{"seed": 1, "provider": "mockcloud"}, {"seed": 2, "provider": "mockcloud"}, {"seed": 3, "provider": "mockcloud"}],
                            "accept_cloud_upload": True, "by": "Dir"})[1]["jobs"]
 res = wait_jobs(v, overlap_check="three cloud variants run side by side")
 check("variants finished", all(j["status"] == "done" for j in res), [(j["status"], app.jobs.tail(j["id"])[-300:]) for j in res if j["status"] != "done"])
 check("API key was sent as a bearer token", seen["auth"] == "Bearer sk-test-123")
+check("API key did not follow the result to another server", seen.get("file_host_auth") == [None] * 3, seen.get("file_host_auth"))
 check("only guide videos were uploaded", set(seen["files"]) <= {"guide_depth.mp4", "guide_mask.mp4"} and seen["files"], seen["files"])
 g = call("/api/shots/T1")[1]["versions"][0]["gates"]["look"]
 ids = [x["id"] for x in g["variants"]]

@@ -1,5 +1,78 @@
 # PixelVerse Studio - what was run and what was not (2026-12-11)
 
+## Unreleased • Shot page: faster unlock and clearer gate texts (2026-12-26)
+
+Not released or built yet.
+
+* The page could stay locked for almost twice the load time. The browser held a
+  repeat request for the same shot until the first was answered. Requests no
+  longer wait for each other.
+* With both gates approved, the page says open notes remain instead of saying
+  they must be resolved before approval.
+* "EXR for the AI" says "ready to render" once gate 1 is approved.
+
+Developer checks: Studio 99/99 and unittest discovery 47/47, before and after.
+Offline view checks passed before and after, now covering all three. Each new
+check fails without its fix. In headless Edge with a 25-second test server, a
+repeat request took 45.0 seconds before and 25.0 after. That test did not run
+Studio itself.
+
+EnT checked these three changes, and the earlier unreleased fixes, from source on
+a test copy. All passed. With a 25-second delay, the page unlocked after 24.96
+seconds, and the old page's buttons did nothing until then. Not run: an installed
+or portable build, keyboard use while locked, switching versions during a load and
+an EXR render.
+
+## Unreleased • API keys stay with their own service (2026-12-26)
+
+Not released or built yet.
+
+After a redirect, the app repeated the API key to whatever site it was sent to.
+It also added the key to a result link that merely started with the service's
+address, such as `https://api.example.com.example.net`. Now the key goes only to
+the scheme, host and port the files were sent to. This covers the upload, status
+checks and download, and any header name. Redirects within the service still work.
+Certificates are still checked.
+
+Developer checks: Studio 98/98 before and 99/99 after. Unittest discovery 40/40
+before and 47/47 after. Offline view checks passed before and after. On the old
+code, the new Studio check and 5 of the 7 new unit tests fail. A one-off check
+confirmed that an untrusted certificate is refused, directly and after a redirect.
+
+Not run: any real cloud service, a real key, the native window and the portable
+build. A service that needs its key on a second address will now refuse the
+request; none is known or configured.
+
+## Unreleased • Consent follows the real address (2026-12-26)
+
+Not released or built yet.
+
+The app used to decide "local" from a provider's type or a setting. A ComfyUI
+on another computer, or a provider marked local, could receive files without
+the consent step. Now only `localhost`, 127.x.x.x and ::1 count as this computer.
+Everything else lists the files and address, asks for consent and logs it.
+
+* Settings and types can add the consent step but never remove it. A cloud API
+  provider always asks, even at a local address, as that may be a gateway.
+* The list includes the reference still and every guide a custom workflow uses.
+* Consent is tied to the address shown. If it changes, nothing is sent.
+* Hosted services need https. Lookalikes such as `127.0.0.1.example.com` no
+  longer pass as local.
+* A system proxy no longer carries requests meant for this computer.
+
+This computer's own network name or network address also asks for consent.
+
+Developer checks: Studio 91/91 before and 98/98 after. Unittest discovery 27/27
+before and 40/40 after. Offline view checks passed before and after. On the old
+code, 4 of the 7 new Studio checks, 11 of the 13 new unit tests and the new view
+check fail.
+
+Not run: a real ComfyUI on another computer, any real cloud service, a real
+system proxy, the native window and the portable build.
+
+Not detected: a tunnel, or a ComfyUI on this computer whose nodes contact an
+online service. Both look local to the app. Check custom workflows by hand.
+
 ## 0.2.0-alpha.6 • Reuse installed tools
 
 Setup and Connectors can link trusted existing Python 3.11 and FFmpeg

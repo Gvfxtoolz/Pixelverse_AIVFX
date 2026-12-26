@@ -132,30 +132,45 @@ class App:
             for k in ("provider", "prompt", "seed", "steps", "strength", "by"):
                 if d.get(k) not in (None, ""):
                     args += ["--" + k, str(d[k])]
-            if d.get("accept_cloud_upload"):
-                args += ["--accept-cloud-upload"]
-            if d.get("ref"):
-                args += ["--ref", d["ref"]]
+            args += self.consent_args(d) + self.reference_args(d)
         return {"job": self.jobs.submit_pv(f"{title}  {shot} {ver}", args, shot, d.get("after"))}
 
+    def reference_args(self, d):
+        """Checked before queueing, so a still that cannot be used is reported in the app at once."""
+        pid = d.get("provider") or "comfy_wan_vace"
+        provs = P.load_providers()
+        if not d.get("ref") or pid not in provs:      # the job itself reports an unknown provider
+            return []
+        return ["--ref", P.check_reference(pid, provs[pid], d["ref"])]
+
+    def consent_args(self, d):
+        """Consent covers one address: the one shown to the person, or the current one if the caller did not say."""
+        if not d.get("accept_cloud_upload"):
+            return []
+        pid = d.get("provider") or "comfy_wan_vace"
+        prov = P.load_providers().get(pid)
+        dest = P.describe(pid, prov)["destination"] if prov else None      # the job itself reports these faults
+        if d.get("destination") and d["destination"] != dest:
+            raise PVError(f"{pid} now sends to {dest}, not {d['destination']}. Nothing was queued; check the list and confirm again.")
+        return ["--accept-cloud-upload"] + (["--cloud-destination", dest] if dest else [])
+
     def action_variants(self, d):
-        """Several look variants at once: one job each. Local ComfyUI runs them one after another on the GPU,
+        """Several look variants at once: one job each. ComfyUI runs them one after another on the GPU,
         cloud providers run side by side (lane 'cloud')."""
         shot = self.shot(d["shot"])
         ver = self.ver(shot, d.get("version"))
-        ids = []
+        queue = []
         for i, v in enumerate(d.get("variants", [])[:12]):
             args = ["look", shot, ver]
             for k in ("provider", "prompt", "seed", "steps", "strength", "by"):
                 x = v.get(k, d.get(k))
                 if x not in (None, ""):
                     args += ["--" + k, str(x)]
-            if d.get("accept_cloud_upload"):
-                args += ["--accept-cloud-upload"]
-            ids.append(self.jobs.submit_pv(f"Look variant {i + 1}  {shot} {ver}", args, shot))
-        if not ids:
+            args += self.consent_args({**d, **v}) + self.reference_args({**d, **v})
+            queue.append((f"Look variant {i + 1}  {shot} {ver}", args))
+        if not queue:
             raise PVError("add at least one variant")
-        return {"jobs": ids}
+        return {"jobs": [self.jobs.submit_pv(title, args, shot) for title, args in queue]}
 
     def action_connector(self, d, confirm):
         a = d["action"]
@@ -302,7 +317,8 @@ def make_handler(app, port):
             if m:
                 shot, ver, pid = app.shot(m.group(1)), app.ver(m.group(1), m.group(2)), m.group(3)
                 p = P.load_providers()[pid]
-                return self._send(200, P.cloud_upload_manifest({"gdir": os.path.join(C.ver_dir(shot, ver), "guides_preview")}, p))
+                ref = P.check_reference(pid, p, (q.get("ref") or [""])[0])
+                return self._send(200, P.cloud_upload_manifest({"gdir": os.path.join(C.ver_dir(shot, ver), "guides_preview"), "ref": ref}, p))
             m = re.fullmatch(r"/media/([^/]+)/(.+)", path)
             if m:
                 return self._media(app.shot(m.group(1)), unquote(m.group(2)))

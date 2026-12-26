@@ -16,6 +16,9 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from pvcore import PVError
+from studio import destination
+
 
 class ComfyError(RuntimeError):
     pass
@@ -49,9 +52,13 @@ class Comfy:
 
     # ------------------------------------------------------------------ plumbing
     def _req(self, path, data=None, headers=None, method=None):
+        try:
+            destination.origin(self.url)
+        except PVError as e:
+            raise ComfyError(str(e)) from None
         req = urllib.request.Request(self.url + path, data=data, headers=headers or {}, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with destination.open_url(req, self.timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")

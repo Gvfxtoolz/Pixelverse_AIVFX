@@ -1,8 +1,8 @@
 """AI providers for the look step. Every provider takes the shot's guide videos and returns PNG frames;
 pv.py does the rest (movie, hashes, review gate), so all providers go through the same approval flow.
 
-  comfy_wan_vace  built in: Wan2.1 VACE 14B through a local ComfyUI
-  comfy_custom    any local ComfyUI workflow (API format) plus a small input mapping
+  comfy_wan_vace  built in: Wan2.1 VACE 14B through ComfyUI
+  comfy_custom    any ComfyUI workflow (API format) plus a small input mapping
   cloud_http      any hosted video API that follows submit -> poll -> download (configured, no vendor code)
 
 Provider definitions live in <workspace>/providers.json. API keys live in studio/secrets.py, never in that file.
@@ -21,9 +21,11 @@ import uuid
 
 import pvcore as C
 from pvcore import PVError
+from studio import destination
 from studio import secrets
 
-BUILTIN = {"comfy_wan_vace": {"type": "comfy_wan_vace", "name": "Local ComfyUI - Wan2.1 VACE 14B (built in)", "local": True}}
+BUILTIN = {"comfy_wan_vace": {"type": "comfy_wan_vace", "name": "ComfyUI - Wan2.1 VACE 14B (built in)"}}
+COMFY_FILES = {"guide_video": "guide_depth.mp4", "normal_video": "guide_normal.mp4", "mask_video": "guide_mask.mp4", "beauty_video": "guide_beauty.mp4"}
 
 
 def providers_path():
@@ -63,11 +65,42 @@ def delete_provider(pid):
     secrets.delete_secret("provider:" + pid)
 
 
+def send_address(p):
+    """The address this provider's files are sent to."""
+    if p["type"] == "cloud_http":
+        return str(p.get("base_url", "")).rstrip("/") + str(p.get("submit", {}).get("path", ""))
+    return C.cfg()["comfy"]["url"]
+
+
 def describe(pid, p):
-    local = p.get("local", p["type"] != "cloud_http")
-    return {"id": pid, "type": p["type"], "name": p.get("name", pid), "local": local,
+    """`local` comes from the real address. A type or setting can only add the consent step, never remove it:
+    a cloud_http address on this computer may be a gateway to a hosted service."""
+    try:
+        dest, here = destination.origin(send_address(p)), destination.on_this_computer(send_address(p))
+    except PVError:
+        dest, here = None, False
+    local = here and p["type"] != "cloud_http" and p.get("local") is not False
+    return {"id": pid, "type": p["type"], "name": p.get("name", pid), "local": local, "destination": dest,
             "uploads_leave_machine": not local, "has_key": secrets.has_secret("provider:" + pid) if p["type"] == "cloud_http" else None,
             "builtin": pid in BUILTIN}
+
+
+def uses_reference(p):
+    """Can this provider feed a reference still to its model?"""
+    return p["type"] == "comfy_wan_vace" or (p["type"] == "comfy_custom" and "reference_image" in p.get("map", {}))
+
+
+def check_reference(pid, p, ref):
+    """Full path of a usable reference still, or None. A still that could not be used is refused, never ignored."""
+    if not ref:
+        return None
+    if not isinstance(ref, str) or not os.path.isfile(ref):
+        raise PVError("the reference still was not found; choose an existing image")
+    if os.path.splitext(ref)[1].lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise PVError("the reference still must be a .png, .jpg, .jpeg or .webp image")
+    if not uses_reference(p):
+        raise PVError(f"provider {pid} has no reference still input; clear the reference still or choose another provider")
+    return os.path.abspath(ref)
 
 
 # ---------------------------------------------------------------- shared
@@ -115,10 +148,7 @@ def run_comfy_custom(ctx, p):
     g = json.load(open(C.rel(p["workflow"]), encoding="utf-8")) if not isinstance(p.get("workflow"), dict) else json.loads(json.dumps(p["workflow"]))
     m = p.get("map", {})
     sub = f"pv/{ctx['shot']}_{ctx['ver']}"
-    vals = {"guide_video": lambda: c.upload(os.path.join(ctx["gdir"], "guide_depth.mp4"), sub),
-            "normal_video": lambda: c.upload(os.path.join(ctx["gdir"], "guide_normal.mp4"), sub),
-            "mask_video": lambda: c.upload(os.path.join(ctx["gdir"], "guide_mask.mp4"), sub),
-            "beauty_video": lambda: c.upload(os.path.join(ctx["gdir"], "guide_beauty.mp4"), sub),
+    vals = {**{k: lambda f=f: c.upload(os.path.join(ctx["gdir"], f), sub) for k, f in COMFY_FILES.items()},
             "reference_image": lambda: c.upload(ctx["ref"], sub) if ctx.get("ref") else None,
             "prompt": lambda: ctx["prompt"], "seed": lambda: ctx["seed"], "steps": lambda: ctx.get("steps"),
             "length": lambda: ctx["length"], "fps": lambda: ctx["fps"], "width": lambda: ctx["width"], "height": lambda: ctx["height"]}
@@ -169,17 +199,21 @@ def _multipart(fields, files):
 
 def cloud_upload_manifest(ctx, p):
     """Exactly what would leave the machine. Shown to the user before anything is sent."""
-    files = {}
-    for field, name in p.get("submit", {}).get("files", {}).items():
-        path = os.path.join(ctx["gdir"], name)
-        if os.path.exists(path):
-            files[field] = {"file": name, "bytes": os.path.getsize(path)}
-    return files
+    if p["type"] == "cloud_http":
+        names = p.get("submit", {}).get("files", {})
+    elif p["type"] == "comfy_custom":
+        names = {k: f for k, f in COMFY_FILES.items() if k in p.get("map", {})}
+    else:
+        names = {k: COMFY_FILES[k] for k in ("guide_video", "mask_video")}
+    paths = {field: (name, os.path.join(ctx["gdir"], name)) for field, name in names.items()}
+    if ctx.get("ref") and uses_reference(p):
+        paths["reference_image"] = (os.path.basename(ctx["ref"]), ctx["ref"])
+    return {field: {"file": name, "bytes": os.path.getsize(path)} for field, (name, path) in paths.items() if os.path.exists(path)}
 
 
 def run_cloud_http(ctx, p, pid):
     base = p["base_url"].rstrip("/")
-    if not base.startswith("https://") and not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
+    if not destination.origin(send_address(p)).startswith("https://") and not destination.on_this_computer(send_address(p)):
         raise PVError("cloud providers must use https://")
     key = secrets.get_secret("provider:" + pid)
     headers = {}
@@ -187,6 +221,10 @@ def run_cloud_http(ctx, p, pid):
         if not key:
             raise PVError(f"no API key stored for provider {pid}; add it in Connectors -> AI")
         headers[p["auth"].get("header", "Authorization")] = (p["auth"].get("scheme", "Bearer") + " " + key).strip()
+    home = destination.origin(send_address(p))
+
+    def auth_for(url):          # the key goes to the address the files were sent to, and nowhere else
+        return headers if destination.origin(url) == home else {}
     sub = p["submit"]
     sub_vals = {"prompt": ctx["prompt"], "seed": ctx["seed"], "width": ctx["width"], "height": ctx["height"], "length": ctx["length"], "fps": ctx["fps"]}
     fields = {k: str(v).format(**sub_vals) for k, v in sub.get("fields", {}).items()}
@@ -198,7 +236,7 @@ def run_cloud_http(ctx, p, pid):
         ctype = "application/json"
     req = urllib.request.Request(base + sub["path"], data=data, method=sub.get("method", "POST"), headers={**headers, "Content-Type": ctype})
     try:
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with destination.open_url(req, 300) as r:
             resp = json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise PVError(f"{pid}: submit failed, HTTP {e.code}: {e.read()[:300]!r}")
@@ -206,8 +244,9 @@ def run_cloud_http(ctx, p, pid):
     poll = p["poll"]
     t0 = time.time()
     while True:
-        req = urllib.request.Request(base + poll["path"].format(id=jid), headers=headers)
-        with urllib.request.urlopen(req, timeout=60) as r:
+        url = base + poll["path"].format(id=jid)
+        req = urllib.request.Request(url, headers=auth_for(url))
+        with destination.open_url(req, 60) as r:
             st = json.loads(r.read())
         s = str(_jpath(st, poll["status_path"]))
         print(f"\r[pv] {pid}: {s} ({time.time() - t0:.0f}s)", end="", flush=True)
@@ -220,16 +259,15 @@ def run_cloud_http(ctx, p, pid):
         time.sleep(poll.get("interval", 5))
     url = str(_jpath(st, p["result_path"]))
     out = os.path.join(ctx["ldir"], "cloud_result" + (os.path.splitext(url.split("?")[0])[1] or ".mp4"))
-    req = urllib.request.Request(url if url.startswith("http") else base + url, headers=headers if url.startswith(base) or not url.startswith("http") else {})
-    with urllib.request.urlopen(req, timeout=600) as r, open(out, "wb") as f:
+    url = url if url.startswith("http") else base + url
+    req = urllib.request.Request(url, headers=auth_for(url))
+    with destination.open_url(req, 600) as r, open(out, "wb") as f:
         shutil.copyfileobj(r, f)
     return {"frames": frames_from_video(out, os.path.join(ctx["ldir"], "from_video")), "settings": {"provider_job": jid, "seed": ctx["seed"]}}
 
 
-def run(pid, ctx):
-    p = load_providers().get(pid)
-    if not p:
-        raise PVError(f"unknown provider {pid!r}; known: {sorted(load_providers())}")
+def run(pid, ctx, p):
+    """p is the definition the consent check used: reading the file again could pick up a changed address."""
     if p["type"] == "comfy_custom":
         return run_comfy_custom(ctx, p)
     if p["type"] == "cloud_http":

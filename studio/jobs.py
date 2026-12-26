@@ -76,7 +76,8 @@ class Manager:
         if args[0] == "look":
             prov = args[args.index("--provider") + 1] if "--provider" in args else "comfy_wan_vace"
             from studio import providers as P
-            lane = "gpu" if P.describe(prov, P.load_providers().get(prov, {"type": "comfy_wan_vace"}))["local"] else "cloud"
+            # By type, not by address: a ComfyUI server works through one job at a time wherever it runs.
+            lane = "cloud" if P.load_providers().get(prov, {}).get("type") == "cloud_http" else "gpu"
         return self.submit(title, [str(a) for a in args], lane, shot, after)
 
     def cancel(self, jid):

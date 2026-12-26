@@ -419,16 +419,20 @@ def approve(shot, ver, gate, by, ignore_notes=False, look_id=None):
         part = {"state": "awaiting_review", "id": v["id"], "preview": {"sha256": v["movie_sha256"]}}
     elif part.get("state") not in ("awaiting_review", "reopened"):
         raise PVError(f"{gate} gate for {ver} is '{part.get('state')}', nothing to approve" + (f" ({part.get('detail')})" if part.get("detail") else ""))
-    if g["open_notes"] and not ignore_notes:
-        raise PVError(f"{g['open_notes']} open note(s) on {ver}; resolve them or approve with --ignore-notes")
     rec = {"gate": gate, "version": ver, "scene_sha256": g["scene_sha256"], "by": by.strip(), "time": now()}
     if gate == "scene":
         rec["preview_sha256"] = part["preview"]["sha256"]
     else:
         rec.update({"look_id": part["id"], "preview_sha256": part["preview"]["sha256"]})
-    with Tx(shot) as st:
+    with Tx(shot) as st:       # notes are read under the lock, so one added a moment ago still counts
+        still_open = [n["id"] for n in st["notes"] if n["version"] == ver and n["status"] == "open"]
+        if still_open and not ignore_notes:
+            raise PVError(f"{len(still_open)} open note(s) on {ver}; resolve them or approve with --ignore-notes")
+        if still_open:
+            rec["ignored_notes"] = still_open
         st["approvals"].append(rec)
-        event(st, f"{gate} gate approved for {ver} by {rec['by']}" + (f" (look {rec['look_id']})" if gate == "look" else ""))
+        event(st, f"{gate} gate approved for {ver} by {rec['by']}" + (f" (look {rec['look_id']})" if gate == "look" else "")
+              + (f" over open note(s) {', '.join(still_open)}" if still_open else ""))
     return rec
 
 

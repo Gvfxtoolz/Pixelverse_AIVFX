@@ -15,7 +15,8 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 async function api(path, body) {
-  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "X-PV-Token": T, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  // no-store: otherwise the browser holds a repeat request until the first is answered, and the page stays locked for both
+  const r = await fetch(path, { cache: "no-store", method: body === undefined ? "GET" : "POST", headers: { "X-PV-Token": T, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -49,17 +50,26 @@ function route() {
   return { name, arg: arg && decodeURIComponent(arg) };
 }
 function go(hash) { location.hash = hash; }
+let PAGE = "", SEQ = 0, LOADING = 0;
+/* From the moment a page or version changes until its data is drawn, nothing on the old page can be used:
+   its buttons would act on something other than what the title says. */
 async function render(force) {
-  const r = route();
+  if (!force && LOADING) return;                    // the 3-second refresh never overtakes a page change
+  const r = route(), v = $("#view"), page = r.name + "|" + r.arg, seq = LOADING = ++SEQ;
+  if (force || page !== PAGE) v.inert = true;
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name || (a.dataset.r === "dashboard" && ["shot", "variants"].includes(r.name))));
   $("#section").textContent = r.arg || ({home:"Workspace", dashboard:"Shots", library:"Asset library"})[r.name] || r.name;
+  if (page !== PAGE) { v.replaceChildren(h("p", { class: "dim", role: "status" }, "Loading…")); PAGE = page; }
   const fn = VIEWS[r.name] || VIEWS.home;
   const data = await fn.load(r.arg).catch(e => ({ __err: e.message }));
+  if (seq !== SEQ) return;                          // a newer request owns the page
+  LOADING = 0;
   if (r.name !== route().name || r.arg !== route().arg) return;
+  v.inert = false;
   const sig = r.name + "|" + r.arg + "|" + JSON.stringify(data, (k, v) => (k === "events" || k === "now") ? undefined : v);
   if (!force && sig === SIG) return;
   SIG = sig;
-  const v = $("#view"); const top = v.scrollTop; v.innerHTML = "";
+  const top = v.scrollTop; v.innerHTML = "";
   if (data.__err) v.append(h("div", { class: "card" }, h("h3", {}, "Something went wrong"), h("p", { class: "err" }, data.__err)));
   else fn.draw(v, data, r.arg);
   v.scrollTop = top;
@@ -305,14 +315,14 @@ VIEWS.shot = {
     if (!SV.ver || !vs.find(x => x.version === SV.ver) || SV.shot !== shot) { SV.ver = vs[vs.length - 1].version; SV.shot = shot; }
     const i = vs.findIndex(x => x.version === SV.ver), V = vs[i], g = V.gates, prevs = vs.slice(0, i);
     if (!prevs.find(p => p.version === SV.prev)) SV.prev = prevs.length ? prevs[prevs.length - 1].version : "";
-    const run = (action, extra = {}) => guard(async () => { const r = await api("/api/run", { shot, version: SV.ver, action, ...extra }); toast("Queued: " + action); return r.job; });
+    const run = (action, extra = {}) => guard(async () => { const r = await api("/api/run", { shot, version: V.version, action, ...extra }); toast("Queued: " + action); return r.job; });
     const active = jobs.filter(j => ["queued", "running"].includes(j.status));
     const sceneOK = g.scene.state === "approved", relOK = g.released;
 
     v.append(h("div", { class: "row sp" }, h("div", {}, h("h1", {}, shot, " ", h("span", { class: "dim" }, SV.ver)), h("p", { class: "sub" }, V.route || "")),
       h("div", { class: "row" }, h("select", { onchange: e => { SV.ver = e.target.value; SIG = ""; render(true); } }, ...vs.map(x => h("option", { value: x.version, selected: x.version === SV.ver }, x.version))),
         prevs.length ? h("select", { title: "compare with", onchange: e => { SV.prev = e.target.value; SIG = ""; render(true); } }, h("option", { value: "" }, "no comparison"), ...prevs.map(p => h("option", { value: p.version, selected: p.version === SV.prev }, "vs " + p.version))) : null,
-        h("button", { onclick: () => guard(async () => { await api("/api/revise", { shot, from: SV.ver }); toast("Creating the next version ..."); }) }, "New revision"), h("button", { onclick: () => go("#/variants/" + shot) }, "AI look variants"), h("button", { onclick: () => go("#/handoff/" + shot) }, "Hand-off"))));
+        h("button", { onclick: () => guard(async () => { await api("/api/revise", { shot, from: V.version }); toast("Creating the next version ..."); }) }, "New revision"), h("button", { onclick: () => go("#/variants/" + shot) }, "AI look variants"), h("button", { onclick: () => go("#/handoff/" + shot) }, "Hand-off"))));
     const matching = plans.filter(p => p.version === V.version);
     if (matching.length) v.append(planCard(matching, i === vs.length - 1));
     else if (i === vs.length - 1) v.append(h("p", {class:"dim"}, "No plan linked to this revision. ", uiButton("Choose a brief", () => go("#/home"))));
@@ -327,7 +337,7 @@ VIEWS.shot = {
       step(2, "Blockout movie", g.scene.preview ? `${g.scene.preview.frames} frames ${g.scene.preview.size.join("×")}` : "numbered preview for the director", !!g.scene.preview && g.scene.state !== "stale_preview", h("button", { class: "sm", onclick: () => run("blockout") }, g.scene.preview ? "Re-render" : "Render")),
       step(3, "EXR test + check", R.sample ? `${R.sample.frames} frames ${R.sample.size.join("×")}${V.has.verify_sample ? ", verified" : ""}` : "all passes, checked on pixel values", !!R.sample && V.has.verify_sample, h("button", { class: "sm", onclick: async () => { const a = await run("exr", { kind: "sample" }); if (a) run("verify", { kind: "sample", after: [a] }); } }, R.sample ? "Re-run" : "Run")),
       step(4, "Gate 1: scene approval", g.scene.state.replace(/_/g, " "), sceneOK, badge(g.scene.state), true),
-      step(5, "EXR for the AI", R.preview ? `${R.preview.frames} frames ${R.preview.size.join("×")}` : "locked until gate 1", !!R.preview, h("button", { class: "sm", disabled: !sceneOK, onclick: () => run("exr", { kind: "preview" }) }, R.preview ? "Re-run" : "Render")),
+      step(5, "EXR for the AI", R.preview ? `${R.preview.frames} frames ${R.preview.size.join("×")}` : sceneOK ? "ready to render" : "locked until gate 1", !!R.preview, h("button", { class: "sm", disabled: !sceneOK, onclick: () => run("exr", { kind: "preview" }) }, R.preview ? "Re-run" : "Render")),
       step(6, "AI guides", V.has.guides_preview ? "depth, normal, mask, beauty" : "from the EXR", V.has.guides_preview, h("button", { class: "sm", disabled: !sceneOK || !R.preview, onclick: () => run("guides", { kind: "preview" }) }, V.has.guides_preview ? "Re-run" : "Build")),
       step(7, "AI look variants", (g.look.variants || []).length ? (g.look.variants.length + " variant(s)") : "one or many, in parallel", (g.look.variants || []).length > 0, h("button", { class: "sm", disabled: !V.has.guides_preview, onclick: () => go("#/variants/" + shot) }, "Open")),
       step(8, "Gate 2: look approval", g.look.state.replace(/_/g, " "), g.look.state === "approved", badge(g.look.state), true),
@@ -354,14 +364,15 @@ VIEWS.shot = {
           h("span", {}, "frame ", fnum, " of ", S.frame_start + "–" + S.frame_end), h("button", { onclick: () => { f0.value = fr(); if (!f1.value) f1.value = fr(); } }, "Note start"), h("button", { onclick: () => f1.value = fr() }, "Note end")) : null,
         pv ? h("div", { class: "cap" }, "The frame number is burned into the picture. Both players are locked together.") : null),
       h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "Revision note"), h("div", { class: "row" }, h("span", {}, "frames"), f0, "–", f1), h("label", {}, "What should change"), txt, h("label", {}, "These elements may change (everything else must stay as approved)"), chg, h("label", {}, "Name"), by,
-        h("div", { class: "row", style: "margin-top:10px" }, h("button", { onclick: () => guard(async () => { try { localStorage.setItem("pv_by", by.value); } catch (e) {} const a = f0.value || fr(), b = f1.value || a; const r = await api("/api/note", { shot, version: SV.ver, frames: a + "-" + b, text: txt.value, by: by.value || "director", change: [...chg.querySelectorAll("input:checked")].map(x => x.value) }); txt.value = ""; toast("saved " + r.id); SIG = ""; render(true); }) }, "Save note"))));
+        h("div", { class: "row", style: "margin-top:10px" }, h("button", { onclick: () => guard(async () => { try { localStorage.setItem("pv_by", by.value); } catch (e) {} const a = f0.value || fr(), b = f1.value || a; const r = await api("/api/note", { shot, version: V.version, frames: a + "-" + b, text: txt.value, by: by.value || "director", change: [...chg.querySelectorAll("input:checked")].map(x => x.value) }); txt.value = ""; toast("saved " + r.id); SIG = ""; render(true); }) }, "Save note"))));
 
     /* right: decision + notes */
     const notes = S.notes.filter(n => n.version === SV.ver || V.addresses.includes(n.id));
     const okScene = ["awaiting_review", "reopened"].includes(g.scene.state), okLook = ["awaiting_review", "reopened"].includes(g.look.state);
-    const approve = (gate) => { if (!by.value.trim()) return toast("enter your name first", true); modal(`Approve the ${gate} gate?`, h("p", {}, `${shot} ${SV.ver} will be approved by ${by.value.trim()}. The approval is stored against the exact .blend and preview file shown here; if either changes, review reopens.`), [{ label: "Cancel" }, { label: "Approve", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: SV.ver, gate, by: by.value.trim() }); toast("approved"); SIG = ""; render(true); } }]); };
+    const approve = (gate) => { const name = by.value.trim(); if (!name) return toast("enter your name first", true); modal(`Approve the ${gate} gate?`, h("p", {}, `${shot} ${V.version} will be approved by ${name}. The approval is stored against the exact .blend and preview file shown here; if either changes, review reopens.`), [{ label: "Cancel" }, { label: "Approve", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: V.version, gate, by: name }); toast("approved"); SIG = ""; render(true); } }]); };
     const right = h("div", {}, h("div", { class: "card" }, h("h2", {}, "Decision"), h("div", { class: "row" }, badge(g.scene.state, "scene: " + g.scene.state.replace(/_/g, " ")), badge(g.look.state, "look: " + g.look.state.replace(/_/g, " "))),
-      g.scene.detail ? h("p", { class: "dim" }, g.scene.detail) : null, g.open_notes ? h("p", { class: "warnbox" }, g.open_notes + " open note(s) must be resolved before approval.") : null,
+      g.scene.detail ? h("p", { class: "dim" }, g.scene.detail) : null, g.open_notes ? h("p", { class: "warnbox" }, g.open_notes + (relOK ? " open note(s) remain. Both gates are already approved." : " open note(s) must be resolved before approval.")) : null,
+      ...["scene", "look"].filter(k => g[k].approval?.ignored_notes).map(k => h("p", { class: "warnbox" }, `The ${k} was approved by ${g[k].approval.by} over open note(s): ${g[k].approval.ignored_notes.join(", ")}`)),
       h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "ok", disabled: !okScene || g.open_notes > 0, onclick: () => approve("scene") }, "Approve scene"), h("button", { class: "ok", disabled: !okLook || g.open_notes > 0, onclick: () => go("#/variants/" + shot) }, "Choose AI look…")),
       h("div", { class: "cap" }, relOK ? "Released: both approvals match the files on disk." : "Final rendering stays locked until both gates are approved.")),
       h("div", { class: "card", style: "margin-top:14px" }, h("h2", {}, "Notes"), notes.length ? notes.map(n => h("div", { class: "note" }, h("div", { class: "row" }, h("b", {}, n.id), badge(n.status === "open" ? "awaiting_review" : "approved", n.status), h("small", { class: "dim" }, `${n.version} f${n.frame_start}–${n.frame_end} · ${n.by}`)),
@@ -391,18 +402,19 @@ VIEWS.variants = {
       return { prov, prompt, seeds, str, ref, by };
     });
     const selectedProvider = cfg.prov.value;
-    cfg.prov.innerHTML = ""; P.forEach(p => cfg.prov.append(h("option", { value: p.id, selected:p.id === selectedProvider }, (p.local ? "Local · " : "Cloud · ") + p.name)));
+    cfg.prov.innerHTML = ""; P.forEach(p => cfg.prov.append(h("option", { value: p.id, selected:p.id === selectedProvider }, placeOf(p) + " · " + p.name)));
     const parse = s => s.split(/[,\s]+/).filter(Boolean);
     const generate = () => guard(async () => {
       const p = P.find(x => x.id === cfg.prov.value), seeds = parse(cfg.seeds.value).map(Number), strs = parse(cfg.str.value).map(Number);
       if (!seeds.length || !strs.length || [...seeds, ...strs].some(isNaN)) throw new Error("seeds and strengths must be numbers");
       const variants = []; for (const s of seeds) for (const k of strs) variants.push({ seed: s, strength: k });
       const body = { shot, version: V.version, variants: variants.slice(0, 12), provider: p.id, prompt: cfg.prompt.value, by: cfg.by.value };
-      const refv = $("#v-ref"); if (refv && refv.value) body.ref = refv.value;
-      const send = async (consent) => { await api("/api/variants", { ...body, accept_cloud_upload: consent }); toast(`${Math.min(12, variants.length)} look job(s) queued`); };
+      const refv = $("#v-ref"); if (refv && refv.value.trim()) body.ref = refv.value.trim();
+      const send = async (consent) => { await api("/api/variants", { ...body, accept_cloud_upload: consent, ...(consent ? { destination: p.destination } : {}) }); toast(`${Math.min(12, variants.length)} look job(s) queued`); };
       if (p.local) return send(false);
-      const man = await api(`/api/cloud-manifest/${shot}/${V.version}/${p.id}`);
-      modal("Send guide videos to a cloud service?", h("div", {}, h("p", {}, "These files will leave this computer and go to ", h("b", {}, p.name), ":"), h("ul", {}, ...Object.values(man).map(f => h("li", {}, f.file + " (" + (f.bytes / 1e6).toFixed(1) + " MB)"))), h("p", { class: "dim" }, "Your .blend, EXR files and the CG beauty are not uploaded. Check your studio's NDA and the provider's terms before continuing.")),
+      if (!p.destination) throw new Error("this provider has no valid service address; check it in Connectors");
+      const man = await api(`/api/cloud-manifest/${shot}/${V.version}/${p.id}` + (body.ref ? "?ref=" + encodeURIComponent(body.ref) : ""));
+      modal(p.type === "cloud_http" ? "Send files to a cloud service?" : "Send files to another computer?", h("div", {}, h("p", {}, "These files will leave this computer and go to ", h("b", {}, p.name), " at ", h("b", { class: "mono" }, p.destination), ":"), h("ul", {}, ...Object.values(man).map(f => h("li", {}, f.file + " (" + (f.bytes / 1e6).toFixed(1) + " MB)"))), p.destination.startsWith("http:") ? h("p", { class: "warnbox" }, "This connection is not encrypted.") : null, h("p", { class: "dim" }, "The prompt and look settings are sent too. No other project files are uploaded. Check your studio's NDA and the provider's terms before continuing.")),
         [{ label: "Cancel" }, { label: "Send and generate", cls: "pri", fn: async () => { if (!cfg.by.value.trim()) { toast("enter your name to record the consent", true); return false; } await send(true); } }]);
     });
     const left = h("div", { class: "card" }, h("h2", {}, "Generate variants"), h("label", {}, "AI provider"), cfg.prov, h("label", {}, "Prompt (empty = the default in Settings)"), cfg.prompt, h("label", {}, "Seeds (one look per seed)"), cfg.seeds,
@@ -415,6 +427,7 @@ VIEWS.variants = {
     const grid = vars.length ? h("div", {}, h("div", { class: "row", style: "margin-bottom:10px" }, h("button", { onclick: sync }, "Play all in sync"), h("button", { onclick: () => vids.forEach(([, e]) => e.pause()) }, "Pause all")),
       h("div", { class: "grid g2" }, ...vids.map(([x, el]) => { const chosen = g.look.state === "approved" && g.look.id === x.id; return h("div", { class: "card" }, h("div", { class: "row sp" }, h("b", {}, x.id), chosen ? badge("approved", "chosen") : (!x.current ? badge("stale_preview", "stale") : null)), el,
         h("div", { class: "cap" }, `${x.provider} · seed ${x.settings.seed} · strength ${x.settings.control_strength ?? "-"} · ${x.size.join("×")}`), h("div", { class: "cap" }, x.settings.prompt || ""),
+        h("div", { class: "cap" }, x.settings.reference ? `reference still: ${x.settings.reference.name} (${x.settings.reference.sha256.slice(0, 8)})` : x.settings.reference === null ? "no reference still" : "reference still: not recorded"),
         x.crop ? h("div", {}, h("div", { class: "cap" }, "Pixel crop: CG left, look right, native pixels at 2×"), h("video", { controls: true, muted: true, loop: true, playsinline: true, src: mediaUrl(shot, x.crop, x.movie_sha256), style: "width:100%" })) : null,
         h("button", { class: "sm", disabled: !x.current, onclick: () => guard(async () => { await api("/api/run", { shot, version: V.version, action: "crop", look: x.id }); toast("crop queued; it appears here when done"); }) }, x.crop ? "Redo crop (centre)" : "Pixel crop (centre)"),
         h("button", { class: "ok sm", disabled: g.scene.state !== "approved" || !x.current || chosen || g.open_notes > 0, onclick: () => { if (!by()) return toast("enter your name (left panel) first", true); modal("Approve " + x.id + "?", h("p", {}, "This look becomes the approved look for " + shot + " " + V.version + ". Final rendering is released if the scene gate is approved too."), [{ label: "Cancel" }, { label: "Approve this look", cls: "ok", fn: async () => { await api("/api/approve", { shot, version: V.version, gate: "look", by: by(), look_id: x.id }); toast("look approved"); SIG = ""; render(true); } }]); } }, chosen ? "Approved" : "Approve this look")); }))) : h("div", { class: "empty" }, "No variants yet. Generate some on the left.");
@@ -459,12 +472,13 @@ VIEWS.connectors = {
           h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "sm", onclick: () => guard(async () => { await api("/api/connector/run", { action: "app.link", key, path: inp.value.trim() }); toast("saved"); SIG = ""; render(true); }) }, "Save path"),
             a.id === "aftereffects" ? h("div", { style: "width:100%" }, h("label", {}, "Keying/masking plugin: effect match name (the ‘CK2.0’ plugin goes here)"), h("input", { type: "text", class: "full", id: "ae-key", placeholder: "e.g. ADBE Keylight 906 or your plugin's match name", onchange: e => guard(() => api("/api/settings", { section: "apps", key: "ae_key_effect", value: e.target.value }).then(() => toast("saved"))) })) : null)); })));
 
-    v.append(h("h2", { style: "margin-top:22px" }, "AI providers"), h("p", { class: "dim" }, "Where the look step runs. Local providers keep footage on this machine; cloud providers receive only the guide videos, after you confirm."),
-      h("div", { class: "grid g3" }, ...P.map(p => h("div", { class: "card" }, h("div", { class: "row sp" }, h("h3", {}, p.name), badge(p.local ? "ready" : "blocked", p.local ? "local" : "cloud")), h("p", { class: "dim" }, p.builtin ? "Built in. Needs ComfyUI and the models above." : p.type === "comfy_custom" ? "Your own ComfyUI workflow, mapped to the guide videos." : "Generic submit → poll → download service. API key: " + (p.has_key ? "stored" : "missing")),
+    v.append(h("h2", { style: "margin-top:22px" }, "AI providers"), h("p", { class: "dim" }, "Where the look step runs. The address decides: anything outside this computer, including ComfyUI on another machine, asks for your consent and lists the files first."),
+      h("div", { class: "grid g3" }, ...P.map(p => h("div", { class: "card" }, h("div", { class: "row sp" }, h("h3", {}, p.name), badge(p.local ? "ready" : "blocked", placeOf(p).toLowerCase())), h("p", { class: "mono", style: "overflow-wrap:anywhere" }, p.destination || "address not valid"), h("p", { class: "dim" }, p.builtin ? "Built in. Needs ComfyUI and the models above." : p.type === "comfy_custom" ? "Your own ComfyUI workflow, mapped to the guide videos." : "Generic submit → poll → download service. API key: " + (p.has_key ? "stored" : "missing")),
         p.builtin ? null : h("button", { class: "sm bad", onclick: () => modal("Delete " + p.name + "?", h("p", {}, "The provider and its stored key are removed."), [{ label: "Cancel" }, { label: "Delete", cls: "bad", fn: async () => { await api("/api/provider/delete", { id: p.id }); SIG = ""; render(true); } }]) }, "Delete"))),
-        h("div", { class: "card" }, h("h3", {}, "Add a provider"), h("div", { class: "row" }, h("button", { class: "sm", onclick: addComfyProvider }, "Local ComfyUI workflow…"), h("button", { class: "sm", onclick: addCloudProvider }, "Cloud API…")))));
+        h("div", { class: "card" }, h("h3", {}, "Add a provider"), h("div", { class: "row" }, h("button", { class: "sm", onclick: addComfyProvider }, "ComfyUI workflow…"), h("button", { class: "sm", onclick: addCloudProvider }, "Cloud API…")))));
   }
 };
+function placeOf(p) { return p.local ? "Local" : p.type === "cloud_http" ? "Cloud" : "Other computer"; }
 function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30); }
 function addComfyProvider() {
   const file = h("input", { type: "file", accept: ".json" }), name = h("input", { type: "text", class: "full", placeholder: "My VACE variant" }), map = h("div", {});
@@ -478,7 +492,7 @@ function addComfyProvider() {
     sel("guide_video", "Depth guide video goes to…", ["video"], true); sel("mask_video", "Mask video goes to…", ["video"]); sel("reference_image", "Reference image goes to…", ["image"]);
     sel("prompt", "Prompt text goes to…", ["text"]); sel("seed", "Seed goes to…", ["sampler", "seed"]); sel("steps", "Steps go to…", ["sampler"]);
   });
-  modal("Add a local ComfyUI workflow", h("div", {}, h("p", { class: "dim" }, "Export your workflow from ComfyUI with Save (API format), then choose it here and say which inputs receive what."), h("label", {}, "Name"), name, h("label", {}, "Workflow file (API format .json)"), file, map),
+  modal("Add a ComfyUI workflow", h("div", {}, h("p", { class: "dim" }, "Export your workflow from ComfyUI with Save (API format), then choose it here and say which inputs receive what."), h("label", {}, "Name"), name, h("label", {}, "Workflow file (API format .json)"), file, map),
     [{ label: "Cancel" }, { label: "Save", cls: "pri", fn: async () => { if (!graph) throw new Error("choose a workflow file"); const m = {}; map.querySelectorAll("select").forEach(s => { if (s.value) { const [node, input] = s.value.split("|"); m[s.dataset.k] = { node, input }; } }); if (!m.guide_video) throw new Error("choose where the depth guide goes");
       await api("/api/provider/save", { id: slug(name.value) || "custom", definition: { type: "comfy_custom", name: name.value || "Custom ComfyUI workflow", workflow: graph, map: m } }); toast("provider saved"); SIG = ""; render(true); } }]);
 }
